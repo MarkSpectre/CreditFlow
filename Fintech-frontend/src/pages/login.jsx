@@ -14,12 +14,12 @@ function Login() {
 
   const redirectUserBasedOnProfile = (userObj) => {
     if (userObj.role === 'loan_officer') {
-      navigate('/loan-officer-dashboard');
+      navigate('/loan-officer-dashboard', { replace: true });
     } else {
       if (userObj.onboarding_completed) {
-        navigate('/dashboard');
+        navigate('/dashboard', { replace: true });
       } else {
-        navigate('/onboarding');
+        navigate('/onboarding', { replace: true });
       }
     }
   };

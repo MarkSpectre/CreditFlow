@@ -27,7 +27,7 @@ function Sidebar({ user }) {
     localStorage.removeItem('token');
     localStorage.removeItem('user_profile');
     setShowLogoutModal(false);
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   const navItems = [

@@ -29,9 +29,47 @@ import './index.css'
 
 function OfficerRoute({ children }) {
   const raw = localStorage.getItem('user_profile');
-  const user = raw ? JSON.parse(raw) : null;
+  let user = null;
+  try {
+    user = raw ? JSON.parse(raw) : null;
+  } catch {
+    localStorage.removeItem('user_profile');
+  }
   const officerRoles = ['loan_officer', 'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'];
-  return user && officerRoles.includes(user.role) ? children : <Navigate to="/dashboard" replace />;
+  if (!user) return <Navigate to="/" replace />;
+  return officerRoles.includes(user.role) ? children : <Navigate to="/dashboard" replace />;
+}
+
+function OwnerRoute({ children }) {
+  const raw = localStorage.getItem('user_profile');
+  let user = null;
+  try {
+    user = raw ? JSON.parse(raw) : null;
+  } catch {
+    localStorage.removeItem('user_profile');
+  }
+  const ownerRoles = ['business_owner', 'owner'];
+  if (!user) return <Navigate to="/" replace />;
+  return ownerRoles.includes(user.role) ? children : <Navigate to="/loan-officer-dashboard" replace />;
+}
+
+function LoginRoute() {
+  const raw = localStorage.getItem('user_profile');
+  let user = null;
+  try {
+    user = raw ? JSON.parse(raw) : null;
+  } catch {
+    localStorage.removeItem('user_profile');
+  }
+
+  if (localStorage.getItem('token') && user) {
+    const target = user.role === 'loan_officer'
+      ? '/loan-officer-dashboard'
+      : user.onboarding_completed ? '/dashboard' : '/onboarding';
+    return <Navigate to={target} replace />;
+  }
+
+  return <Login />;
 }
 
 function App() {
@@ -49,7 +87,7 @@ function App() {
         } />
 
         {/* Authentication & Onboarding */}
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<LoginRoute />} />
         <Route path="/onboarding" element={<Onboarding />} />
 
         {/* Loan Officer Dashboard */}
@@ -63,13 +101,13 @@ function App() {
         <Route path="/admin/policy-model" element={<PolicyModel />} />
 
         {/* Dynamic Fintech Dashboard Pages for Business Owners */}
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/dashboard/home" element={<Dashboard />} />
-        <Route path="/dashboard/transactions" element={<Transactions />} />
-        <Route path="/dashboard/score" element={<Score />} />
-        <Route path="/dashboard/forecast" element={<Forecast />} />
-        <Route path="/dashboard/loan" element={<Loan />} />
-        <Route path="/dashboard/settings" element={<Settings />} />
+        <Route path="/dashboard" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
+        <Route path="/dashboard/home" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
+        <Route path="/dashboard/transactions" element={<OwnerRoute><Transactions /></OwnerRoute>} />
+        <Route path="/dashboard/score" element={<OwnerRoute><Score /></OwnerRoute>} />
+        <Route path="/dashboard/forecast" element={<OwnerRoute><Forecast /></OwnerRoute>} />
+        <Route path="/dashboard/loan" element={<OwnerRoute><Loan /></OwnerRoute>} />
+        <Route path="/dashboard/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
         
         {/* Fallback route */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

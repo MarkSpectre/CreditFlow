@@ -267,7 +267,7 @@ function Loan() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user_profile');
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   const userObj = storedUser || { first_name: 'User', email: 'user@CreditFlow.com' };

@@ -74,7 +74,7 @@ function Forecast() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user_profile');
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   const userObj = storedUser || forecastData?.user || { first_name: 'User', email: 'user@finfocus.com' };

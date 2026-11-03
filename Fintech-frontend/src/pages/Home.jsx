@@ -45,7 +45,7 @@ function Home({ children }) {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user_profile');
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   const userObj = storedUser || overviewData?.user || { first_name: 'User', email: 'user@finfocus.com' };

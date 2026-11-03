@@ -19,7 +19,7 @@ export default function OfficerShell({ children, onOpenAssistant }) {
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user_profile');
-    navigate('/login');
+    navigate('/', { replace: true });
   };
 
   return (
