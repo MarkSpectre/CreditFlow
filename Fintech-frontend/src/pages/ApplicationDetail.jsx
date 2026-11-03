@@ -152,6 +152,16 @@ function ApplicationDetail() {
   }, [id]);
 
   useEffect(() => {
+    const refreshApplication = () => fetchApplicationDetail(true);
+    const refreshInterval = window.setInterval(refreshApplication, 10000);
+    window.addEventListener('focus', refreshApplication);
+    return () => {
+      window.clearInterval(refreshInterval);
+      window.removeEventListener('focus', refreshApplication);
+    };
+  }, [id]);
+
+  useEffect(() => {
     let timer;
     const pollDisbursement = async () => {
       try {
@@ -210,8 +220,8 @@ function ApplicationDetail() {
     }
   };
 
-  const fetchApplicationDetail = async () => {
-    setLoading(true);
+  const fetchApplicationDetail = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const token = localStorage.getItem('token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -225,7 +235,7 @@ function ApplicationDetail() {
             ? 'This application was not found.'
             : 'Unable to load this application.'
       );
-      setAppData(null);
+      if (!silent) setAppData(null);
       return;
       // Robust mock fallback matching all requirements
       setAppData({
@@ -288,7 +298,7 @@ function ApplicationDetail() {
         ]
       });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 

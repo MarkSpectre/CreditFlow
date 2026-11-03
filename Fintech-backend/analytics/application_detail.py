@@ -42,13 +42,19 @@ def _score_for(application, rerun=False):
         'direction': item.get('type', 'positive'),
         'plain_text': item.get('tooltip', 'Model contribution recorded.'),
     } for item in drivers[:8]]
-    if rerun or not CreditScore.objects.filter(application=application).exists():
+    latest_score = CreditScore.objects.filter(application=application).first()
+    if rerun or latest_score is None:
         version = f'XGBoost_v3.4_SHAP_{timezone.now().strftime("%Y%m%d%H%M%S")}' if rerun else 'XGBoost_v3.4_SHAP'
         return CreditScore.objects.create(
             application=application, score=score, model_version=version,
             tier=tier, shap_json=shap,
         )
-    return CreditScore.objects.filter(application=application).first()
+    if latest_score.score != score or latest_score.tier != tier or latest_score.shap_json != shap:
+        latest_score.score = score
+        latest_score.tier = tier
+        latest_score.shap_json = shap
+        latest_score.save(update_fields=['score', 'tier', 'shap_json'])
+    return latest_score
 
 
 def _ensure_financials(application):

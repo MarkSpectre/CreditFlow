@@ -4,7 +4,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from authentication.models import Profile
-from .models import BusinessProfile, Document, LoanApplication, Note
+from .models import BusinessProfile, CreditScore, Document, LoanApplication, Note
 
 
 class ApplicationDetailTests(TestCase):
@@ -50,3 +50,19 @@ class ApplicationDetailTests(TestCase):
         self.client.force_authenticate(user=loan_officer)
         response = self.client.get(f'/api/applications/{self.application.pk}/')
         self.assertEqual(response.status_code, 200)
+
+    def test_detail_refreshes_persisted_score_when_profile_changes(self):
+        first_response = self.client.get(f'/api/applications/{self.application.pk}/')
+        first_score = first_response.data['credit_score_data']['score']
+        profile = self.application.user.business_profile
+        profile.debt_to_income_ratio = 90
+        profile.save()
+
+        second_response = self.client.get(f'/api/applications/{self.application.pk}/')
+
+        self.assertEqual(second_response.status_code, 200)
+        self.assertNotEqual(second_response.data['credit_score_data']['score'], first_score)
+        self.assertEqual(
+            second_response.data['credit_score_data']['score'],
+            CreditScore.objects.get(application=self.application).score,
+        )
