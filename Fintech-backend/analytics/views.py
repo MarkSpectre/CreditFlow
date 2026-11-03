@@ -608,9 +608,14 @@ class AnalyticsSettingsView(APIView):
 
 class LoanOfficerApplicationsView(APIView):
     """View for Loan Officers to fetch all loan applications submitted by business owners"""
-    permission_classes = [AllowAny]
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        profile = getattr(request.user, 'profile', None)
+        if not profile or profile.role not in {'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'}:
+            return Response({"error": {"code": "FORBIDDEN", "message": "Underwriting role required."}},
+                            status=status.HTTP_403_FORBIDDEN)
         applications = LoanApplication.objects.all().order_by('-created_at')
         apps_list = []
         for app in applications:
@@ -661,9 +666,14 @@ class LoanOfficerApplicationsView(APIView):
 
 class LoanOfficerUpdateStatusView(APIView):
     """View for Loan Officers to approve, reject, or modify underwriting notes of an application"""
-    permission_classes = [AllowAny]
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
 
     def patch(self, request, app_id):
+        profile = getattr(request.user, 'profile', None)
+        if not profile or profile.role not in {'SENIOR_UNDERWRITER', 'ADMIN'}:
+            return Response({"error": {"code": "FORBIDDEN", "message": "Senior underwriting or admin role required."}},
+                            status=status.HTTP_403_FORBIDDEN)
         try:
             app = LoanApplication.objects.get(id=app_id)
         except LoanApplication.DoesNotExist:
@@ -687,5 +697,4 @@ class LoanOfficerUpdateStatusView(APIView):
 
         app.save()
         return Response({"message": "Loan application updated successfully", "status": app.status}, status=status.HTTP_200_OK)
-
 

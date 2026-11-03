@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./theme.css";
 
 /* Custom background grid styling */
 .tech-3d-grid {

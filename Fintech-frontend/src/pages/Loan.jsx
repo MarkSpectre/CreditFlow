@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   LogOut,
   Sparkles
+  ,Mic, Square
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -38,6 +39,107 @@ function Loan() {
   const [underwritingResult, setUnderwritingResult] = useState(null);
   const [loanHistory, setLoanHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [recording, setRecording] = useState(false);
+  const [voiceResult, setVoiceResult] = useState(null);
+  const [voiceState, setVoiceState] = useState('idle');
+  const [voiceError, setVoiceError] = useState('');
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [previousFormData, setPreviousFormData] = useState(null);
+  const [aiFilled, setAiFilled] = useState([]);
+  const recorderRef = React.useRef(null);
+  const chunksRef = React.useRef([]);
+  const recordingStartedRef = React.useRef(0);
+
+  const encodeWav = (audioBuffer) => {
+    const source = audioBuffer.getChannelData(0);
+    const ratio = audioBuffer.sampleRate / 16000;
+    const samples = new Float32Array(Math.max(1, Math.round(source.length / ratio)));
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = source[Math.min(source.length - 1, Math.round(index * ratio))];
+    }
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const write = (offset, value) => [...value].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)));
+    write(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); write(8, 'WAVE');
+    write(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, 16000, true);
+    view.setUint32(28, 32000, true); view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, samples.length * 2, true);
+    samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true));
+    return new Blob([buffer], { type: 'audio/wav' });
+  };
+
+  const startVoiceRecording = async () => {
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setVoiceError('Voice recording is not supported in this browser. Please type the fields instead.');
+      setVoiceState('error');
+      return;
+    }
+    let stream;
+    try {
+      setVoiceError('');
+      setVoiceState('requesting');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setVoiceError('Microphone permission was denied. Allow microphone access in browser settings and retry.');
+      setVoiceState('error');
+      return;
+    }
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg';
+    const recorder = new MediaRecorder(stream, { mimeType });
+    chunksRef.current = [];
+    recorder.ondataavailable = (event) => event.data.size && chunksRef.current.push(event.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(track => track.stop());
+      try {
+        setVoiceState('uploading');
+        const context = new AudioContext();
+        const decoded = await context.decodeAudioData(await new Blob(chunksRef.current, { type: mimeType }).arrayBuffer());
+        const wav = encodeWav(decoded);
+        await context.close();
+        const body = new FormData();
+        body.append('audio', wav, 'application.wav');
+        const token = localStorage.getItem('token');
+        setVoiceState('transcribing');
+        const response = await axios.post('http://localhost:8000/api/voice/application/transcribe', body, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        setVoiceState('understanding');
+        const extractedResponse = await axios.post('http://localhost:8000/api/voice/application/extract-text', {
+          transcript: response.data.transcript,
+        }, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        setPreviousFormData(formData);
+        setVoiceResult({ ...extractedResponse.data, transcript: response.data.transcript });
+        const fields = extractedResponse.data.fields || {};
+        const purposes = ['Working Capital Expansion', 'Equipment & Infrastructure Purchase', 'Inventory Financing', 'Invoice Discounting', 'Business Refinancing'];
+        const requestedPurpose = String(fields.loan_purpose || '').toLowerCase();
+        const purpose = purposes.find((item) => requestedPurpose && item.toLowerCase().includes(requestedPurpose)) || formData.loanPurpose;
+        const updates = {
+          requestedAmount: fields.requested_loan_amount_inr || formData.requestedAmount,
+          loanPurpose: purpose,
+          tenureMonths: fields.tenure_months || formData.tenureMonths,
+          monthlyIncome: fields.monthly_business_revenue_inr || formData.monthlyIncome,
+          existingEmi: fields.existing_monthly_obligations_inr || formData.existingEmi,
+        };
+        setFormData((previous) => ({ ...previous, ...updates }));
+        setAiFilled(Object.keys(updates));
+        setVoiceState('result');
+      } catch (error) {
+        setVoiceState('error');
+        setVoiceError(error.response?.data?.message || 'We could not process that recording. Please try again.');
+      }
+    };
+    recorderRef.current = recorder;
+    recordingStartedRef.current = Date.now();
+    recorder.start();
+    setRecording(true);
+    setVoiceState('recording');
+  };
 
   // EMI Calculator Calculation
   const amount = parseFloat(formData.requestedAmount) || 0;
@@ -55,6 +157,16 @@ function Loan() {
   useEffect(() => {
     fetchLoanHistory();
   }, []);
+
+  useEffect(() => {
+    if (!recording) return undefined;
+    const timer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - recordingStartedRef.current) / 1000);
+      setRecordingSeconds(elapsed);
+      if (elapsed >= 60) recorderRef.current?.stop();
+    }, 250);
+    return () => clearInterval(timer);
+  }, [recording]);
 
   const fetchLoanHistory = async () => {
     setHistoryLoading(true);
@@ -75,6 +187,36 @@ function Loan() {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const toggleRecording = async () => {
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    chunksRef.current = [];
+    recorder.ondataavailable = (event) => chunksRef.current.push(event.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(track => track.stop());
+      const body = new FormData();
+      body.append('audio', new Blob(chunksRef.current, { type: 'audio/webm' }), 'application.webm');
+      const token = localStorage.getItem('token');
+      const response = await axios.post('http://localhost:8000/api/voice/application/extract', body, {
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+      });
+      setVoiceResult(response.data);
+      setFormData(prev => ({
+        ...prev,
+        requestedAmount: response.data.fields.loan_amount_inr || prev.requestedAmount,
+        loanPurpose: response.data.fields.loan_purpose || prev.loanPurpose,
+      }));
+    };
+    recorderRef.current = recorder;
+    recorder.start();
+    setRecording(true);
   };
 
   const handleSubmitApplication = async (e) => {
@@ -167,6 +309,48 @@ function Loan() {
             {/* Grid Layout: Left Application Form (7 cols) | Right Realtime Calculator & Decision (5 cols) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
 
+              <div className="lg:col-span-12 bg-white/90 rounded-3xl p-5 border border-slate-200 shadow-xl">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-bold text-slate-900">Voice-assisted application</h2>
+                    <p className="text-xs text-slate-500">Speak in English, Hindi, Marathi, or Hinglish. Review every field before confirming.</p>
+                  </div>
+                  <button type="button" onClick={startVoiceRecording}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 ${recording ? 'bg-rose-500 text-white' : 'bg-[#26e6b6] text-slate-950'}`}>
+                    {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    {recording ? 'Stop recording' : 'Start recording'}
+                  </button>
+                </div>
+                <div className="mt-3 text-xs text-slate-500">
+                  {voiceState === 'requesting' && 'Requesting microphone permission…'}
+                  {voiceState === 'recording' && <span className="text-rose-600">● Recording {recordingSeconds}s / 60s</span>}
+                  {voiceState === 'uploading' && 'Uploading…'}
+                  {voiceState === 'transcribing' && 'Transcribing…'}
+                  {voiceState === 'understanding' && 'Understanding your answers…'}
+                </div>
+                {voiceError && <div className="mt-2 flex items-center justify-between rounded-lg bg-rose-50 p-2 text-xs text-rose-700">
+                  <span>{voiceError}</span>
+                  <button type="button" onClick={() => setVoiceState('idle')} className="font-bold underline">Retry</button>
+                </div>}
+                {voiceResult && <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <p className="md:col-span-2 text-slate-600"><strong>Transcript:</strong> {voiceResult.transcript}</p>
+                  <p className="md:col-span-2 text-slate-600"><strong>English:</strong> {voiceResult.english_translation}</p>
+                  {Object.entries(voiceResult.fields || {}).map(([field, value]) => (
+                    <label key={field} className={`text-slate-600 ${Number(voiceResult.confidence?.[field] || 0) < 0.6 ? 'text-amber-700' : ''}`}>
+                      {field.replaceAll('_', ' ')} ({Math.round((voiceResult.confidence?.[field] || 0) * 100)}%)
+                      <input value={value ?? ''} onChange={(event) => setVoiceResult(prev => ({
+                        ...prev, fields: { ...prev.fields, [field]: event.target.value }
+                      }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1" />
+                    </label>
+                  ))}
+                  {previousFormData && <div className="md:col-span-2 flex items-center justify-between rounded-lg bg-emerald-50 p-2 text-emerald-800">
+                    <span>We filled {aiFilled.length} fields from your voice. Please review before submitting.</span>
+                    <button type="button" onClick={() => { setFormData(previousFormData); setPreviousFormData(null); }} className="font-bold underline">Undo</button>
+                  </div>}
+                  <p className="md:col-span-2 text-[11px] text-slate-500">Nothing is submitted until you press Submit Application below.</p>
+                </div>}
+              </div>
+
               {/* LEFT: Application Form */}
               <div className="lg:col-span-7 bg-white/90 backdrop-blur-md rounded-3xl p-6 md:p-8 border border-slate-200/80 shadow-xl space-y-6">
                 <div className="border-b border-slate-200 pb-4 flex items-center gap-3">
@@ -184,8 +368,8 @@ function Loan() {
                   {/* Loan Amount Input & Slider */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-bold text-slate-700">Requested Loan Amount ($)</label>
-                      <span className="text-base font-extrabold text-[#10b981]">${parseFloat(formData.requestedAmount).toLocaleString()}</span>
+                      <label className="text-xs font-bold text-slate-700">Requested Loan Amount (₹)</label>
+                      <span className="text-base font-extrabold text-[#10b981]">₹{parseFloat(formData.requestedAmount).toLocaleString('en-IN')}</span>
                     </div>
                     <input
                       type="range"
@@ -246,7 +430,7 @@ function Loan() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Monthly Income */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Business Revenue ($)</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Business Revenue (₹)</label>
                       <input
                         type="number"
                         name="monthlyIncome"
@@ -258,7 +442,7 @@ function Loan() {
 
                     {/* Existing EMI */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Existing Monthly Obligations ($)</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Existing Monthly Obligations (₹)</label>
                       <input
                         type="number"
                         name="existingEmi"
@@ -317,18 +501,18 @@ function Loan() {
                   <div className="space-y-4">
                     <div className="bg-[#141d33] p-4 rounded-2xl border border-slate-800 flex justify-between items-center">
                       <span className="text-xs font-semibold text-slate-400">Estimated Monthly Installment (EMI)</span>
-                      <span className="text-2xl font-extrabold text-[#26e6b6]">${Math.round(estimatedEmi).toLocaleString()}</span>
+                      <span className="text-2xl font-extrabold text-[#26e6b6]">₹{Math.round(estimatedEmi).toLocaleString('en-IN')}</span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div className="bg-[#141d33] p-3 rounded-xl border border-slate-800">
                         <span className="text-slate-400 block text-[10px] font-semibold">Total Payable</span>
-                        <span className="text-sm font-bold text-white mt-1 block">${Math.round(totalPayable).toLocaleString()}</span>
+                        <span className="text-sm font-bold text-white mt-1 block">₹{Math.round(totalPayable).toLocaleString('en-IN')}</span>
                       </div>
 
                       <div className="bg-[#141d33] p-3 rounded-xl border border-slate-800">
                         <span className="text-slate-400 block text-[10px] font-semibold">Estimated Interest</span>
-                        <span className="text-sm font-bold text-emerald-400 mt-1 block">${Math.round(totalInterest).toLocaleString()}</span>
+                        <span className="text-sm font-bold text-emerald-400 mt-1 block">₹{Math.round(totalInterest).toLocaleString('en-IN')}</span>
                       </div>
                     </div>
                   </div>
@@ -362,7 +546,7 @@ function Loan() {
                     <div className="space-y-2">
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-slate-300">Approved Loan Amount:</span>
-                        <span className="text-lg font-extrabold text-[#26e6b6]">${underwritingResult.approved_amount.toLocaleString()}</span>
+                        <span className="text-lg font-extrabold text-[#26e6b6]">₹{underwritingResult.approved_amount.toLocaleString('en-IN')}</span>
                       </div>
 
                       <div className="flex justify-between items-center text-xs">
@@ -372,7 +556,7 @@ function Loan() {
 
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-slate-300">Monthly EMI Payout:</span>
-                        <span className="font-bold text-white">${underwritingResult.monthly_installment.toLocaleString()}</span>
+                        <span className="font-bold text-white">₹{underwritingResult.monthly_installment.toLocaleString('en-IN')}</span>
                       </div>
 
                       <div className="flex justify-between items-center text-xs">
@@ -421,10 +605,10 @@ function Loan() {
                         <tr key={item.id} className="hover:bg-slate-50/80 transition">
                           <td className="p-3.5">{item.created_at}</td>
                           <td className="p-3.5">{item.loan_purpose}</td>
-                          <td className="p-3.5">${item.requested_amount.toLocaleString()}</td>
-                          <td className="p-3.5 font-bold text-slate-900">${item.approved_amount.toLocaleString()}</td>
+                          <td className="p-3.5">₹{item.requested_amount.toLocaleString('en-IN')}</td>
+                          <td className="p-3.5 font-bold text-slate-900">₹{item.approved_amount.toLocaleString('en-IN')}</td>
                           <td className="p-3.5">{item.interest_rate}%</td>
-                          <td className="p-3.5">${item.monthly_installment.toLocaleString()}</td>
+                          <td className="p-3.5">₹{item.monthly_installment.toLocaleString('en-IN')}</td>
                           <td className="p-3.5">
                             <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${item.status === 'APPROVED'
                                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'

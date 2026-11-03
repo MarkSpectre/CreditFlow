@@ -41,7 +41,7 @@ function Sidebar({ user }) {
 
   return (
     <>
-      <div className="w-64 bg-[#0a0f1d] border-r border-slate-800 flex flex-col justify-between p-4 min-h-screen text-slate-300 select-none shrink-0">
+      <div className="w-64 bg-[var(--cf-sidebar)] border-r border-slate-800 flex flex-col justify-between p-4 min-h-screen text-slate-300 select-none shrink-0">
 
         {/* Brand Header */}
         <div>
@@ -109,7 +109,7 @@ function Sidebar({ user }) {
           <button
             type="button"
             onClick={() => setShowLogoutModal(true)}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-all duration-200 shadow-sm active:scale-98"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-all duration-200 shadow-sm active:scale-98"
           >
             <LogOut className="w-4 h-4" />
             <span>Logout</span>
@@ -122,7 +122,7 @@ function Sidebar({ user }) {
       {showLogoutModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
           <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
 
@@ -143,7 +143,7 @@ function Sidebar({ user }) {
               <button
                 type="button"
                 onClick={handleConfirmLogout}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-500 shadow-lg shadow-rose-600/25 transition"
+                className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 shadow-lg shadow-indigo-600/25 transition"
               >
                 Log Out
               </button>

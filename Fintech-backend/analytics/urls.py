@@ -11,6 +11,7 @@ from .views import (
     LoanOfficerApplicationsView,
     LoanOfficerUpdateStatusView
 )
+from .decisions import ApplicationDecisionView
 
 urlpatterns = [
     path('overview/', AnalyticsOverviewView.as_view(), name='analytics_overview'),
@@ -24,6 +25,6 @@ urlpatterns = [
     path('loan/officer/applications/<int:app_id>/status/', LoanOfficerUpdateStatusView.as_view(), name='loan_officer_update_status'),
     path('transactions/', AnalyticsTransactionsView.as_view(), name='analytics_transactions'),
     path('settings/', AnalyticsSettingsView.as_view(), name='analytics_settings'),
+    path('applications/<int:pk>/decision/', ApplicationDecisionView.as_view(), name='application_decision'),
 ]
-
 

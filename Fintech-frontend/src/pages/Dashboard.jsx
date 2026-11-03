@@ -1,8 +1,9 @@
 import React from 'react';
 import Home from './Home';
+import OwnerAssistant from '../components/OwnerAssistant';
 
 function Dashboard() {
-  return <Home />;
+  return <Home><OwnerAssistant /></Home>;
 }
 
 export default Dashboard;

@@ -37,7 +37,7 @@ function Header({ user }) {
     <>
       <header className="bg-[#0b101d] text-slate-300 px-6 lg:px-8 py-3.5 flex items-center justify-between border-b border-slate-800/80 select-none shadow-lg sticky top-0 z-40 backdrop-blur-md bg-opacity-95">
 
-        {/* Left: Brand Logo + Nav Links */}
+        {/* Left: Brand Logo + Nav Links
         <div className="flex items-center gap-8">
           <div
             className="flex items-center gap-2.5 cursor-pointer group"
@@ -66,7 +66,7 @@ function Header({ user }) {
               );
             })}
           </nav>
-        </div>
+        </div> */}
 
         {/* Right: User Profile & Improved Logout Button */}
         <div className="flex items-center gap-4">
@@ -98,7 +98,7 @@ function Header({ user }) {
           {/* Upgraded Logout Button */}
           <button
             onClick={() => setShowLogoutModal(true)}
-            className="px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500 hover:text-white hover:border-rose-500 text-xs font-semibold transition-all duration-200 flex items-center gap-1.5 shadow-sm active:scale-95"
+            className="px-3.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-xs font-semibold transition-all duration-200 flex items-center gap-1.5 shadow-sm active:scale-95"
             title="Logout from session"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -111,7 +111,7 @@ function Header({ user }) {
       {showLogoutModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
           <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
 
@@ -132,7 +132,7 @@ function Header({ user }) {
               <button
                 type="button"
                 onClick={handleConfirmLogout}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-500 shadow-lg shadow-rose-600/25 transition"
+                className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 shadow-lg shadow-indigo-600/25 transition"
               >
                 Log Out
               </button>

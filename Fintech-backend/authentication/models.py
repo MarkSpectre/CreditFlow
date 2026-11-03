@@ -6,6 +6,9 @@ class Profile(models.Model):
     ROLE_CHOICES = [
         ('business_owner', 'Business Owner'),
         ('loan_officer', 'Loan Officer'),
+        ('JUNIOR_UNDERWRITER', 'Junior Underwriter'),
+        ('SENIOR_UNDERWRITER', 'Senior Underwriter'),
+        ('ADMIN', 'Administrator'),
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')

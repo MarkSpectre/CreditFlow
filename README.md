@@ -27,6 +27,13 @@ CreditFlow is an enterprise-grade fintech web application designed for **Small &
 - **Loan Application Review Dashboard**:
   - View all submitted loan applications from business applicants.
   - Inspect calculated applicant credit scores, risk tiers, and **Debt Service Coverage Ratios (DSCR)**.
+- **Officer Policy Assistant**:
+  - Ask grounded internal-policy questions from the dedicated page or application-context slide-over.
+  - Expand clause citations, similarity scores, and confidence details.
+  - Responses are suggestions only; the officer and scoring model make the decision.
+- **Officer navigation**:
+  - Pipeline, Policy Assistant, Policy Library, and AI Audit Log routes are available.
+  - Policy Library and AI Audit Log currently show coming-soon placeholders.
 - **Underwriting Management**:
   - Approve, pre-approve with adjusted limits/interest rates, or reject applications with custom underwriter notes.
 
@@ -175,3 +182,47 @@ When logging in from the landing page (`http://localhost:5173/login`), you can c
 
 ## 📜 License
 This project is created for demonstration and educational purposes.
+
+## AI credit explanations and voice extraction
+
+Set these backend environment variables before using the explanation/localization APIs:
+
+```env
+GEMINI_API_KEY=your-gemini-key
+GEMINI_MODEL=gemini-3-flash-preview
+SARVAM_API_KEY=your-sarvam-key
+AI_REQUEST_TIMEOUT_SECONDS=15
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSION=1536
+RAG_MIN_SIMILARITY=0.35
+```
+
+The authenticated endpoints are:
+
+- `POST/GET /api/applications/<id>/explanation/`
+- `GET /api/applications/<id>/explanation/localized?lang=hi-IN|mr-IN`
+- `GET /api/applications/<id>/explanation/audio?lang=hi-IN|mr-IN`
+- `POST /api/voice/application/extract` with a browser-generated 16-bit mono WAV (OGG/WebM are also accepted)
+- `POST /api/officer/policy-assistant` (loan-officer role only)
+- `POST /api/officer/applications/<id>/policy-check` (loan-officer role only)
+
+The score, decisions, AI memos, AI audit records, and audio cache are stored in Supabase PostgreSQL. The score and decision remain PostgreSQL-owned and are never changed by these endpoints. Raw audio is read in memory and is not persisted outside the generated audio cache. Sarvam currently documents `saaras:v4` for REST transcription (30 seconds), `mayura:v1` for text translation, and `bulbul:v4-flash` for TTS; the client uses a compatible `aayan_hi_conversational` speaker and keeps these model names in one module for upgrades.
+
+### Officer RAG manual verification
+
+1. Sign in with a loan-officer account and open `/loan-officer-dashboard`. Confirm the responsive navigation shows Pipeline, Policy Assistant, Policy Library, and AI Audit Log.
+2. Select **Policy Assistant**, ask each suggested question, and expand a citation to verify the clause text and similarity score. Repeat from the pipeline button to verify the slide-over.
+3. Open an application with **Review & Underwrite**, select **Policy Assistant**, and verify the context chip includes the company and application ID. Remove the context by closing the panel.
+4. On the application overview, generate/regenerate the **AI credit memo**, switch English/Hindi/Marathi, and verify loading, errors, policy citations, and number-check status do not block the rest of the page.
+5. Select **Run policy check** and verify matched clauses, clearly labeled suggested flags, and the officer-decision disclaimer.
+6. Sign out and sign in as a business owner. Navigating to `/loan-officer-dashboard` must redirect to the owner dashboard; direct officer API calls must return `403`.-flash` for TTS; the client uses a compatible `aayan_hi_conversational` speaker and keeps these model names in one module for upgrades.
+
+Because the existing Supabase host is a transaction pooler, Django sets `DISABLE_SERVER_SIDE_CURSORS=True`. Run migrations using a direct/session connection if the pooler rejects migration operations. Legacy document-store data was development-only and is intentionally not migrated. Frontend repository lint currently reports unrelated pre-existing errors.
+
+### Policy RAG for loan officers
+
+Install `pgvector` in the backend environment, run `python manage.py migrate`, and ingest the synthetic clause-based policy pack with `python manage.py ingest_policies`. Re-embed existing clauses after changing the embedding model with `python manage.py ingest_policies --reembed`. Supabase enables the `vector` extension (the migration uses `VectorExtension`) and stores 1536-dimensional Gemini embeddings with an HNSW cosine index. The ingestion command is idempotent by document version and clause ID; use `--no-embed` only for local schema fixtures.
+
+Run `python manage.py rag_healthcheck` to verify the extension, row counts, non-null embeddings, configured Gemini models via ListModels, live embedding/generation, and six sample retrievals. RAG responses include a `reason` (`ok`, `kb_empty`, `no_relevant_policy`, `embedding_error`, `llm_error`, or `validation_failed`) and a friendly `message`; debug responses additionally include similarity scores.
+
+Authenticated officer-only endpoints are `POST /api/officer/policy-assistant` and `POST /api/officer/applications/<id>/policy-check`. Retrieval applies the officer/owner audience filter in SQL, and policy answers are advisory only. Gemini and Sarvam key checks should be run without printing key values; the application loads matching `GEMINI_API_KEY` and `SARVAM_API_KEY` entries from `Fintech-backend/.env`.

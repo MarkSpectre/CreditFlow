@@ -4,8 +4,9 @@ import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { ArrowUpRight, ArrowRight, ArrowDownRight, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import OwnerAssistant from '../components/OwnerAssistant';
 
-function Home() {
+function Home({ children }) {
   // Retrieve stored user profile from localStorage if available
   const storedUserRaw = localStorage.getItem('user_profile');
   const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
@@ -52,7 +53,7 @@ function Home() {
   const scoreVal = overviewData?.score?.percentage_score || 72;
 
   return (
-    <div className="flex min-h-screen bg-[#f4f7fb] text-slate-800 font-sans">
+    <div className="flex min-h-screen bg-[var(--cf-page)] text-slate-800 font-sans">
       {/* Navigation Sidebar with user object */}
       <Sidebar user={userObj} />
 
@@ -71,6 +72,7 @@ function Home() {
               <p className="text-sm font-semibold text-slate-500 mt-1">Your Business Overview & Financial Parameters</p>
             </div>
           </div>
+          <div className="mb-8 max-w-6xl">{children || <OwnerAssistant />}</div>
 
           {/* Top 2 Cards Row */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 max-w-6xl">

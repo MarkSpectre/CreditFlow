@@ -12,6 +12,13 @@ import Loan from './pages/Loan'
 import LoanOfficerDashboard from './pages/LoanOfficerDashboard'
 import Transactions from './pages/Transactions'
 import Settings from './pages/Settings'
+import ApplicationDetail from './pages/ApplicationDetail'
+import AuditLog from './pages/AuditLog'
+import Analytics from './pages/Analytics'
+import PolicyModel from './pages/PolicyModel'
+import OfficerPolicyAssistantPage from './pages/OfficerPolicyAssistantPage'
+import OfficerComingSoon from './pages/OfficerComingSoon'
+import ErrorBoundary from './components/ErrorBoundary'
 import {
     BrowserRouter as Router,
     Routes,
@@ -20,10 +27,17 @@ import {
 } from "react-router-dom";
 import './index.css'
 
+function OfficerRoute({ children }) {
+  const raw = localStorage.getItem('user_profile');
+  const user = raw ? JSON.parse(raw) : null;
+  const officerRoles = ['loan_officer', 'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'];
+  return user && officerRoles.includes(user.role) ? children : <Navigate to="/dashboard" replace />;
+}
+
 function App() {
   return (
     <Router>
-      <Routes>
+      <ErrorBoundary><Routes>
         {/* Landing Page */}
         <Route path="/" element={
           <div className="min-h-screen bg-[#0b0f19]">
@@ -39,7 +53,14 @@ function App() {
         <Route path="/onboarding" element={<Onboarding />} />
 
         {/* Loan Officer Dashboard */}
-        <Route path="/loan-officer-dashboard" element={<LoanOfficerDashboard />} />
+        <Route path="/loan-officer-dashboard" element={<OfficerRoute><LoanOfficerDashboard /></OfficerRoute>} />
+        <Route path="/loan-officer-dashboard/policy-assistant" element={<OfficerRoute><OfficerPolicyAssistantPage /></OfficerRoute>} />
+        <Route path="/loan-officer-dashboard/policy-library" element={<OfficerRoute><OfficerComingSoon type="Policy Library" /></OfficerRoute>} />
+        <Route path="/loan-officer-dashboard/ai-audit-log" element={<OfficerRoute><OfficerComingSoon type="AI Audit Log" /></OfficerRoute>} />
+        <Route path="/applications/:id" element={<OfficerRoute><ApplicationDetail /></OfficerRoute>} />
+        <Route path="/audit-log" element={<AuditLog />} />
+        <Route path="/analytics" element={<Analytics />} />
+        <Route path="/admin/policy-model" element={<PolicyModel />} />
 
         {/* Dynamic Fintech Dashboard Pages for Business Owners */}
         <Route path="/dashboard" element={<Dashboard />} />
@@ -52,7 +73,7 @@ function App() {
         
         {/* Fallback route */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
+      </Routes></ErrorBoundary>
     </Router>
   )
 }

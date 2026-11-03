@@ -12,9 +12,17 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 from pathlib import Path
 from datetime import timedelta
+import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+ENV_FILE = BASE_DIR / '.env'
+if ENV_FILE.exists():
+    for line in ENV_FILE.read_text(encoding='utf-8').splitlines():
+        if '=' in line and not line.lstrip().startswith('#'):
+            key, value = line.split('=', 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
 # Quick-start development settings - unsuitable for production
@@ -80,6 +88,21 @@ REST_FRAMEWORK = {
     )
 }
 
+AI_REQUEST_TIMEOUT_SECONDS = int(os.getenv('AI_REQUEST_TIMEOUT_SECONDS', '15'))
+AI_RETRY_TIMEOUT_SECONDS = int(os.getenv('AI_RETRY_TIMEOUT_SECONDS', '30'))
+GEMINI_GENERATION_MODEL = os.getenv('GEMINI_GENERATION_MODEL', os.getenv('GEMINI_MODEL', 'gemini-3-flash-preview'))
+GEMINI_EMBEDDING_MODEL = os.getenv('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001')
+GEMINI_EMBEDDING_DIM = int(os.getenv('GEMINI_EMBEDDING_DIM', os.getenv('GEMINI_EMBEDDING_DIMENSION', '1536')))
+GEMINI_MODEL = GEMINI_GENERATION_MODEL
+GEMINI_EMBEDDING_DIMENSION = GEMINI_EMBEDDING_DIM
+SARVAM_STT_MODEL = os.getenv('SARVAM_STT_MODEL', 'saaras:v4')
+SARVAM_TTS_MODEL = os.getenv('SARVAM_TTS_MODEL', 'bulbul:v4-flash')
+SARVAM_TTS_SPEAKER = os.getenv('SARVAM_TTS_SPEAKER', 'aayan_hi_conversational')
+SARVAM_TRANSLATE_MODEL = os.getenv('SARVAM_TRANSLATE_MODEL', 'mayura:v1')
+SARVAM_MAX_AUDIO_SECONDS = int(os.getenv('SARVAM_MAX_AUDIO_SECONDS', '30'))
+RAG_MIN_SIMILARITY = float(os.getenv('RAG_MIN_SIMILARITY', '0.35'))
+RAG_TOP_K = int(os.getenv('RAG_TOP_K', '4'))
+
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -109,6 +132,7 @@ DATABASES = {
         'PASSWORD': 'Fin@tech#SS954',          # Your database password
         'HOST': 'aws-1-ap-south-1.pooler.supabase.com',
         'PORT': '5432',
+        'DISABLE_SERVER_SIDE_CURSORS': True,
     }
 }
 
