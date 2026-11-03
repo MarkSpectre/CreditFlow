@@ -24,6 +24,12 @@ function Onboarding() {
   const [errorMessage, setErrorMessage] = useState('');
   const navigate = useNavigate();
 
+  const handleBackToLogin = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user_profile');
+    navigate('/login', { replace: true });
+  };
+
   // Form State for Step 1
   const [formData, setFormData] = useState({
     companyName: 'FinFocus Tech Solutions',
@@ -200,6 +206,14 @@ function Onboarding() {
 
       {/* Header Title */}
       <div className="text-center mb-8 max-w-lg">
+        <button
+          type="button"
+          onClick={handleBackToLogin}
+          className="mb-4 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-[#26e6b6] hover:text-[#26e6b6]"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to login
+        </button>
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#26e6b6]/10 border border-[#26e6b6]/30 text-[#26e6b6] text-xs font-semibold mb-3">
           <Sparkles className="w-3.5 h-3.5" /> Quick Onboarding Setup
         </div>
