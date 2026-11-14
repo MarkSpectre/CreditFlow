@@ -2,24 +2,23 @@ import csv
 import io
 import json
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_datetime
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from authentication.models import Profile
+from authentication.permissions import IsBankAdminOrPlatformAdmin, IsUnderwriter
 from .models import AuditLog, Decision, LoanApplication
+from .scoping import user_bank, user_role
 
 
-def _can_view(user):
-    try:
-        return Profile.objects.get(user=user).role in {'SENIOR_UNDERWRITER', 'ADMIN'}
-    except Profile.DoesNotExist:
-        return False
-
-
-def _queryset(request):
-    query = AuditLog.objects.select_related('actor').all()
+def _audit_queryset(request):
+    """Audit rows the requester may see: a bank admin sees their own bank's
+    events; a platform admin sees platform-level (bank-less) events only."""
+    if user_role(request.user) == 'PLATFORM_ADMIN':
+        query = AuditLog.objects.select_related('actor').filter(bank__isnull=True)
+    else:
+        query = AuditLog.objects.select_related('actor').filter(bank=user_bank(request.user))
     for field in ('action', 'entity', 'entity_id'):
         value = request.query_params.get(field)
         if value:
@@ -38,13 +37,10 @@ def _queryset(request):
 
 class AuditLogView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBankAdminOrPlatformAdmin]
 
     def get(self, request):
-        if not _can_view(request.user):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Audit access requires senior underwriting or admin access.'}},
-                            status=403)
-        records = list(_queryset(request)[:500])
+        records = list(_audit_queryset(request)[:500])
         if request.query_params.get('export') == 'csv':
             output = io.StringIO()
             writer = csv.writer(output)
@@ -104,16 +100,13 @@ def _pdf_response(title, lines, filename):
 
 class DecisionReportView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def get(self, request, pk):
-        if not _can_view(request.user):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Decision reports require senior underwriting or admin access.'}},
-                            status=403)
-        try:
-            application = LoanApplication.objects.select_related('user', 'user__business_profile').get(pk=pk)
-        except LoanApplication.DoesNotExist:
-            return Response({'error': {'code': 'NOT_FOUND', 'message': 'Loan application not found.'}}, status=404)
+        application = get_object_or_404(
+            LoanApplication.objects.select_related('user', 'user__business_profile'),
+            pk=pk, bank=user_bank(request.user),
+        )
         decisions = application.decisions.select_related('actor').all()
         lines = [
             f'Application #{application.pk}',

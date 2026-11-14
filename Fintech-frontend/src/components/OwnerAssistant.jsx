@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
 import { Mic, Send, Square, Volume2 } from 'lucide-react';
 
-const API = 'http://localhost:8000/api/owner/assistant';
+const API = '/api/owner/assistant';
 const suggestions = [
   'Why was my application rejected?',
   'How can I improve my score?',
@@ -22,11 +22,6 @@ function OwnerAssistant({ applicationId }) {
   const lastRequest = useRef(null);
   const endRef = useRef(null);
 
-  const headers = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
-
   const send = async (value = question, audio = null) => {
     const text = String(value || '').trim();
     if ((!text && !audio) || loading) return;
@@ -42,9 +37,7 @@ function OwnerAssistant({ applicationId }) {
         language,
         application_id: applicationId,
       };
-      const response = await axios.post(API, body, {
-        headers: audio ? { ...headers() } : headers(),
-      });
+      const response = await api.post(API, body);
       setMessages((current) => [...current, {
         role: 'assistant',
         text: response.data.answer,
@@ -91,7 +84,7 @@ function OwnerAssistant({ applicationId }) {
         body.append('audio', new Blob(chunks.current, { type: mimeType }), `assistant.${mimeType.includes('ogg') ? 'ogg' : 'webm'}`);
         try {
           setLoading(true);
-          const transcriptResponse = await axios.post('http://localhost:8000/api/owner/voice/transcribe', body, { headers: headers() });
+          const transcriptResponse = await api.post('/api/owner/voice/transcribe', body);
           setLoading(false);
           send(transcriptResponse.data.transcript);
         } catch (requestError) {

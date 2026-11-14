@@ -9,25 +9,23 @@ import {
   Settings,
   Landmark,
   LogOut,
-  AlertCircle
+  AlertCircle,
+  KeyRound
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 function Sidebar({ user }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user: authUser, logout } = useAuth();
   const [imgError, setImgError] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // Retrieve stored user profile if prop is null/undefined
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
-  const currentUser = user || storedUser;
+  const currentUser = user || authUser;
 
   const handleConfirmLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
     setShowLogoutModal(false);
-    navigate('/', { replace: true });
+    logout();
   };
 
   const navItems = [
@@ -87,23 +85,33 @@ function Sidebar({ user }) {
               {currentUser.picture && !imgError ? (
                 <img
                   src={currentUser.picture}
-                  alt={currentUser.first_name}
+                  alt={currentUser.name || 'User'}
                   onError={() => setImgError(true)}
                   className="w-9 h-9 rounded-full object-cover border border-[#26e6b6] shadow-sm"
                 />
               ) : (
                 <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#26e6b6] to-teal-600 text-slate-950 font-bold text-xs flex items-center justify-center shadow-md border border-[#26e6b6]/30">
-                  {(currentUser.first_name || 'U')[0].toUpperCase()}
+                  {((currentUser.name || currentUser.first_name || 'U')[0]).toUpperCase()}
                 </div>
               )}
               <div className="truncate">
                 <p className="text-xs font-bold text-white group-hover:text-[#26e6b6] transition truncate">
-                  {currentUser.first_name} {currentUser.last_name || ''}
+                  {currentUser.name || currentUser.first_name || 'User'}
                 </p>
                 <p className="text-[10px] text-slate-400 truncate">{currentUser.email || 'Authenticated User'}</p>
               </div>
             </div>
           )}
+
+          {/* Change Password */}
+          <button
+            type="button"
+            onClick={() => navigate('/change-password')}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-300 bg-slate-800 border border-slate-700 hover:bg-slate-700 hover:text-white transition-all duration-200 shadow-sm active:scale-98"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>Change password</span>
+          </button>
 
           {/* Redesigned Logout Button */}
           <button

@@ -10,11 +10,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from authentication.permissions import IsUnderwriterOrBankAdmin
+from .loan_math import dscr as _dscr
 from .models import LoanApplication, SavedFilter
+from .scoping import user_bank
 from .services import calculate_credit_score
 
 
-APPLICATION_ACCESS_ROLES = {'loan_officer', 'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'}
+APPLICATION_ACCESS_ROLES = {'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'BANK_ADMIN'}
 PENDING_STATUSES = {'SUBMITTED', 'UNDER_REVIEW', 'PRE_APPROVED', 'INFO_REQUESTED'}
 APPROVED_STATUSES = {'APPROVED', 'DISBURSING', 'DISBURSED'}
 SORT_FIELDS = {
@@ -44,7 +47,7 @@ def _serialize(application):
     profile = getattr(application.user, 'business_profile', None)
     score = calculate_credit_score(profile).get('score', 0) if profile else 0
     income = application.monthly_income or (profile.monthly_cashflow if profile else 0)
-    dscr = round(income / max(1, application.existing_emi + application.monthly_installment), 2)
+    dscr = float(_dscr(income, application.existing_emi + application.monthly_installment))
     sla = _sla(application)
     return {
         'id': application.id,
@@ -72,7 +75,9 @@ def _serialize(application):
 
 
 def _queryset(request):
-    query = LoanApplication.objects.select_related('user__business_profile', 'assignee').all()
+    query = LoanApplication.objects.select_related('user__business_profile', 'assignee').filter(
+        bank=user_bank(request.user),
+    )
     status_filter = request.query_params.get('status')
     if status_filter and status_filter != 'ALL':
         query = query.filter(status=status_filter)
@@ -99,7 +104,7 @@ def _queryset(request):
 
 class ApplicationListView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriterOrBankAdmin]
 
     def _authorize(self, request):
         return _role(request.user) in APPLICATION_ACCESS_ROLES
@@ -136,8 +141,8 @@ class ApplicationListView(APIView):
         })
 
     def post(self, request):
-        if _role(request.user) != 'ADMIN':
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Administrator role required.'}}, status=403)
+        if _role(request.user) != 'SENIOR_UNDERWRITER':
+            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Senior underwriting role required.'}}, status=403)
         ids = request.data.get('application_ids', [])
         assignee_id = request.data.get('assignee_id', request.user.id)
         if not isinstance(ids, list) or not ids:
@@ -152,7 +157,7 @@ class ApplicationListView(APIView):
 
 class ApplicationStatsView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriterOrBankAdmin]
 
     def get(self, request):
         if _role(request.user) not in APPLICATION_ACCESS_ROLES:

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import logo from '../assets/logo.png';
@@ -20,10 +21,7 @@ import { useNavigate } from 'react-router-dom';
 
 function Loan() {
   const navigate = useNavigate();
-
-  // Retrieve stored user profile from localStorage
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+  const { user, logout } = useAuth();
 
   const [formData, setFormData] = useState({
     requestedAmount: 50000,
@@ -36,6 +34,8 @@ function Loan() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [banks, setBanks] = useState([]);
+  const [selectedBank, setSelectedBank] = useState('');
   const [underwritingResult, setUnderwritingResult] = useState(null);
   const [loanHistory, setLoanHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -49,6 +49,20 @@ function Loan() {
   const recorderRef = React.useRef(null);
   const chunksRef = React.useRef([]);
   const recordingStartedRef = React.useRef(0);
+
+  useEffect(() => {
+    const loadBanks = async () => {
+      try {
+        const res = await api.get('/api/banks/public/');
+        const list = res.data?.banks || [];
+        setBanks(list);
+        if (list.length) setSelectedBank(String(list[0].id));
+      } catch {
+        setBanks([]);
+      }
+    };
+    loadBanks();
+  }, []);
 
   const encodeWav = (audioBuffer) => {
     const source = audioBuffer.getChannelData(0);
@@ -104,15 +118,12 @@ function Loan() {
         await context.close();
         const body = new FormData();
         body.append('audio', wav, 'application.wav');
-        const token = localStorage.getItem('token');
         setVoiceState('transcribing');
-        const response = await axios.post('http://localhost:8000/api/voice/application/transcribe', body, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const response = await api.post('/api/voice/application/transcribe', body);
         setVoiceState('understanding');
-        const extractedResponse = await axios.post('http://localhost:8000/api/voice/application/extract-text', {
+        const extractedResponse = await api.post('/api/voice/application/extract-text', {
           transcript: response.data.transcript,
-        }, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        });
         setPreviousFormData(formData);
         setVoiceResult({ ...extractedResponse.data, transcript: response.data.transcript });
         const fields = extractedResponse.data.fields || {};
@@ -171,9 +182,7 @@ function Loan() {
   const fetchLoanHistory = async () => {
     setHistoryLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await axios.get('http://localhost:8000/api/analytics/loan/applications/', { headers });
+      const res = await api.get('/api/analytics/loan/applications/');
       if (res.data && res.data.applications) {
         setLoanHistory(res.data.applications);
       }
@@ -203,10 +212,7 @@ function Loan() {
       stream.getTracks().forEach(track => track.stop());
       const body = new FormData();
       body.append('audio', new Blob(chunksRef.current, { type: 'audio/webm' }), 'application.webm');
-      const token = localStorage.getItem('token');
-      const response = await axios.post('http://localhost:8000/api/voice/application/extract', body, {
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
-      });
+      const response = await api.post('/api/voice/application/extract', body);
       setVoiceResult(response.data);
       setFormData(prev => ({
         ...prev,
@@ -225,10 +231,8 @@ function Loan() {
     setUnderwritingResult(null);
 
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
       const payload = {
+        bank: parseInt(selectedBank, 10),
         requested_amount: parseFloat(formData.requestedAmount),
         loan_purpose: formData.loanPurpose,
         tenure_months: parseInt(formData.tenureMonths),
@@ -238,7 +242,7 @@ function Loan() {
         existing_emi: parseFloat(formData.existingEmi) || 0
       };
 
-      const res = await axios.post('http://localhost:8000/api/analytics/loan/apply/', payload, { headers });
+      const res = await api.post('/api/analytics/loan/apply/', payload);
       if (res.data && res.data.application) {
         setUnderwritingResult(res.data.application);
         fetchLoanHistory();
@@ -265,13 +269,11 @@ function Loan() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/', { replace: true });
+    logout();
   };
 
-  const userObj = storedUser || { first_name: 'User', email: 'user@CreditFlow.com' };
-  const userName = userObj.first_name || 'User';
+  const userObj = user || { name: 'User', email: 'user@CreditFlow.com' };
+  const userName = (userObj.name || 'User').split(' ')[0];
   const userPic = userObj.picture;
 
   return (
@@ -364,6 +366,22 @@ function Loan() {
                 </div>
 
                 <form onSubmit={handleSubmitApplication} className="space-y-5">
+
+                  {/* Bank Selector */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Select Bank</label>
+                    <select
+                      required
+                      value={selectedBank}
+                      onChange={(e) => setSelectedBank(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#26e6b6] transition"
+                    >
+                      <option value="" disabled>Choose a bank</option>
+                      {banks.map((bank) => (
+                        <option key={bank.id} value={bank.id}>{bank.name}</option>
+                      ))}
+                    </select>
+                  </div>
 
                   {/* Loan Amount Input & Slider */}
                   <div>

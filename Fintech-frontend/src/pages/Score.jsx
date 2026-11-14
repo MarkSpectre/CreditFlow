@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { ArrowUpRight, ShieldCheck, ChevronRight } from 'lucide-react';
 
 function Score() {
-  // Retrieve stored user profile from localStorage if available
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+  const { user, setUser, logout } = useAuth();
 
   const defaultDrivers = [
     { id: 'payment_history', name: 'Payment History', impact: 15, type: 'positive', tooltip: 'Based on 12 months of on-time filings with no significant delays.' },
@@ -24,7 +23,7 @@ function Score() {
     percentage_score: 72,
     status: 'GOOD SCORE',
     drivers: defaultDrivers,
-    user: storedUser || { first_name: 'Demo User', email: 'user@finfocus.com' }
+    user: user || { first_name: 'Demo User', email: 'user@finfocus.com' }
   });
 
   const [loading, setLoading] = useState(true);
@@ -33,9 +32,7 @@ function Score() {
   useEffect(() => {
     const fetchScoreData = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const response = await axios.get('http://localhost:8000/api/analytics/score/', { headers });
+        const response = await api.get('/api/analytics/score/');
         if (response.data && response.data.drivers) {
           setScoreData(response.data);
         }
@@ -52,7 +49,7 @@ function Score() {
   const scoreVal = scoreData?.score || 758;
   const maxScore = scoreData?.max_score || 850;
   const needleAngle = -180 + (scoreVal / maxScore) * 180;
-  const userObj = storedUser || scoreData?.user || { first_name: 'User', email: 'user@finfocus.com' };
+  const userObj = user || scoreData?.user || { first_name: 'User', email: 'user@finfocus.com' };
 
   return (
     <div className="flex min-h-screen bg-[#f4f7fb] text-slate-800 font-sans">

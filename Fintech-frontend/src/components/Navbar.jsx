@@ -25,8 +25,8 @@ function Navbar() {
                 <ul className="hidden md:flex items-center gap-8 text-xs font-semibold tracking-wide cursor-pointer text-slate-300">
                     <li onClick={() => scrollToSection('about')} className="hover:text-[#26e6b6] transition">About Us</li>
                     <li onClick={() => scrollToSection('testimonials')} className="hover:text-[#26e6b6] transition">Testimonials</li>
-                    <li onClick={() => navigate('/login')} className="hover:text-[#26e6b6] transition">Underwriting Engine</li>
-                    <li onClick={() => navigate('/login')} className="hover:text-[#26e6b6] transition">Lender Portal</li>
+                    {/* <li onClick={() => navigate('/login')} className="hover:text-[#26e6b6] transition">Underwriting Engine</li>
+                    <li onClick={() => navigate('/login')} className="hover:text-[#26e6b6] transition">Lender Portal</li> */}
                 </ul>
 
                 {/* Auth Buttons */}

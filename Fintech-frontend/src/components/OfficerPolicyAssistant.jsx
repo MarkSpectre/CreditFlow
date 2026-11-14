@@ -1,19 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
 import { Loader2, MessageSquare, Send, X } from 'lucide-react';
 
-const API = 'http://localhost:8000/api/officer/policy-assistant';
+const API = '/api/officer/policy-assistant';
 const suggestions = [
   'Which policy applies to high credit utilization?',
   'When is manual review required?',
   'What documents are mandatory for loans above the escalation limit?',
   'What are the fraud flag rules?',
 ];
-
-const authHeaders = () => {
-  const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
 
 function OfficerPolicyAssistant({ applicationId, applicationLabel, open = true, onClose, embedded = false }) {
   const [question, setQuestion] = useState('');
@@ -36,10 +31,10 @@ function OfficerPolicyAssistant({ applicationId, applicationLabel, open = true, 
     setLoading(true);
     lastRequest.current = text;
     try {
-      const response = await axios.post(API, {
+      const response = await api.post(API, {
         question: text,
         ...(applicationId ? { application_id: applicationId } : {}),
-      }, { headers: authHeaders() });
+      });
       setMessages((current) => [...current, { role: 'assistant', response: response.data, text: response.data.answer }]);
     } catch (requestError) {
       const data = requestError.response?.data || {};

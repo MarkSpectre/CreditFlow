@@ -2,21 +2,37 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from authentication.models import bank_settings
+from authentication.permissions import IsApplicationViewer, IsUnderwriter
+from .loan_math import dscr as _dscr
 from .models import (
     ActivityEvent, AuditLog, CreditScore, Document, FinancialSnapshot,
-    LoanApplication, Note, Policy,
+    LoanApplication, Note,
 )
+from .scoping import IsApplicationParticipant, user_bank
 from .services import calculate_credit_score
 
 
-APPLICATION_ACCESS_ROLES = {'loan_officer', 'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'}
+APPLICATION_ACCESS_ROLES = {'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'BANK_ADMIN'}
+
+
+def _banked(request):
+    return LoanApplication.objects.filter(bank=user_bank(request.user))
+
+
+def _visible(request):
+    """Applications the requester may see: their own, or their bank's."""
+    role = getattr(getattr(request.user, 'profile', None), 'role', None)
+    if role == 'BUSINESS_OWNER':
+        return LoanApplication.objects.filter(user=request.user)
+    return _banked(request)
 
 
 def _authorized(request):
@@ -81,12 +97,11 @@ def _ensure_financials(application):
 
 def _serialize(application, score):
     profile = getattr(application.user, 'business_profile', None)
-    policy = Policy.objects.filter(is_active=True).order_by('-created_at').first()
     snapshots = _ensure_financials(application)
     debt_service = Decimal(str(application.existing_emi or 0)) + Decimal(str(application.monthly_installment or 0))
     income = Decimal(str(application.monthly_income or getattr(profile, 'monthly_cashflow', 0) or 0))
-    dscr = (income / max(Decimal('1'), debt_service)).quantize(Decimal('0.01'))
-    policy_min = policy.min_dscr if policy else Decimal('1.00')
+    dscr = _dscr(income, debt_service)
+    policy_min = bank_settings(application.bank).min_dscr_auto_approve
     documents = [{
         'id': item.id, 'name': item.name, 'type': item.document_type, 'size': item.size,
         'verified': item.status == 'VERIFIED', 'status': item.status, 'source': 'application',
@@ -115,7 +130,7 @@ def _serialize(application, score):
     comparable = []
     if profile:
         for item in LoanApplication.objects.select_related('user__business_profile').filter(
-            user__business_profile__industry=profile.industry,
+            bank=application.bank, user__business_profile__industry=profile.industry,
         ).exclude(pk=application.pk).order_by('-created_at')[:5]:
             comparable.append({
                 'id': item.id, 'company': item.user.business_profile.company_name,
@@ -160,32 +175,28 @@ def _serialize(application, score):
 
 class ApplicationDetailView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApplicationViewer, IsApplicationParticipant]
 
     def get(self, request, pk):
-        if not _authorized(request):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Underwriting role required.'}}, status=403)
-        try:
-            application = LoanApplication.objects.select_related('user__business_profile').prefetch_related(
+        application = get_object_or_404(
+            _visible(request).select_related('user__business_profile').prefetch_related(
                 'credit_scores', 'documents', 'notes__author', 'activity_events__actor', 'financial_snapshots',
-            ).get(pk=pk)
-        except LoanApplication.DoesNotExist:
-            return Response({'error': {'code': 'NOT_FOUND', 'message': 'Loan application not found.'}}, status=404)
+            ),
+            pk=pk,
+        )
+        self.check_object_permissions(request, application)
         score = _score_for(application)
         return Response(_serialize(application, score))
 
 
 class ApplicationScoreView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def post(self, request, pk):
         if not _authorized(request):
             return Response({'error': {'code': 'FORBIDDEN', 'message': 'Underwriting role required.'}}, status=403)
-        try:
-            application = LoanApplication.objects.get(pk=pk)
-        except LoanApplication.DoesNotExist:
-            return Response({'error': {'code': 'NOT_FOUND', 'message': 'Loan application not found.'}}, status=404)
+        application = get_object_or_404(_banked(request), pk=pk)
         score = _score_for(application, rerun=True)
         ActivityEvent.objects.create(application=application, action='Credit score re-run', actor=request.user)
         return Response({'score': score.score, 'tier': score.tier, 'model_version': score.model_version})
@@ -193,15 +204,12 @@ class ApplicationScoreView(APIView):
 
 class ApplicationDocumentView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def patch(self, request, pk, document_id):
         if not _authorized(request) or getattr(getattr(request.user, 'profile', None), 'role', '') == 'JUNIOR_UNDERWRITER':
             return Response({'error': {'code': 'FORBIDDEN', 'message': 'Senior underwriting or admin role required.'}}, status=403)
-        try:
-            document = Document.objects.get(pk=document_id, application_id=pk)
-        except Document.DoesNotExist:
-            return Response({'error': {'code': 'NOT_FOUND', 'message': 'Document not found.'}}, status=404)
+        document = get_object_or_404(Document, pk=document_id, application__in=_banked(request))
         decision = str(request.data.get('status', '')).upper()
         if decision not in {'VERIFIED', 'REJECTED'}:
             return Response({'error': {'code': 'INVALID_STATUS', 'message': 'Status must be VERIFIED or REJECTED.'}}, status=400)
@@ -217,7 +225,7 @@ class ApplicationDocumentView(APIView):
 
 class ApplicationNoteView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def post(self, request, pk):
         if not _authorized(request):
@@ -225,10 +233,7 @@ class ApplicationNoteView(APIView):
         text = str(request.data.get('text', '')).strip()
         if not text:
             return Response({'error': {'code': 'INVALID_NOTE', 'message': 'Note text is required.'}}, status=400)
-        try:
-            application = LoanApplication.objects.get(pk=pk)
-        except LoanApplication.DoesNotExist:
-            return Response({'error': {'code': 'NOT_FOUND', 'message': 'Loan application not found.'}}, status=404)
+        application = get_object_or_404(_banked(request), pk=pk)
         note = Note.objects.create(application=application, author=request.user, text=text)
         ActivityEvent.objects.create(application=application, action='Internal note added', actor=request.user)
         return Response({

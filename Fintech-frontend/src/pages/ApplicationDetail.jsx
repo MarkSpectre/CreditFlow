@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../lib/api';
 import logo from '../assets/logo.png';
 import {
   ArrowLeft,
@@ -18,10 +18,13 @@ import {
   Send
 } from 'lucide-react';
 import OfficerPolicyAssistant from '../components/OfficerPolicyAssistant';
+import { useAuth } from '../context/AuthContext';
 
 function ApplicationDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isBankAdmin = user?.role === 'BANK_ADMIN';
 
   const [appData, setAppData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -50,11 +53,36 @@ function ApplicationDetail() {
   const [policyAnswer, setPolicyAnswer] = useState(null);
   const [policyError, setPolicyError] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);
+  // Task 2+6: optimistic-lock version & conflict toast
+  const [appVersion, setAppVersion] = useState(0);
+  const [conflictError, setConflictError] = useState('');
 
-  const memoHeaders = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
+  // Task 6: actions allowed per status (server enforces; this just hides unavailable buttons)
+  const ACTIONS_FOR_STATUS = {
+    SUBMITTED:               ['APPROVE', 'REJECT', 'REQUEST_INFO'],
+    UNDER_REVIEW:            ['APPROVE', 'COUNTER_OFFER', 'REJECT', 'REQUEST_INFO', 'ESCALATE'],
+    PRE_APPROVED:            ['APPROVE', 'REJECT', 'REQUEST_INFO', 'ESCALATE'],
+    PENDING_SECOND_APPROVAL: ['SECOND_APPROVE', 'REJECT', 'ESCALATE'],
+    INFO_REQUESTED:          [],
+    ESCALATED:               ['APPROVE', 'REJECT'],
+    APPROVED:                [],
+    DISBURSING:              [],
+    DISBURSED:               [],
+    DISBURSEMENT_FAILED:     [],
+    RETRYING:                [],
+    FAILED_FINAL:            [],
+    REJECTED:                [],
+    COUNTER_OFFERED:         ['APPROVE', 'REJECT'],
   };
+
+  function getAllowedActions(currentStatus, role) {
+    const base = ACTIONS_FOR_STATUS[currentStatus] || [];
+    if (role === 'BANK_ADMIN') return [];
+    if (role === 'JUNIOR_UNDERWRITER') {
+      return base.filter(a => ['REQUEST_INFO', 'ESCALATE', 'APPROVE', 'COUNTER_OFFER'].includes(a));
+    }
+    return base;
+  }
 
   const loadMemo = async (language = memoLanguage) => {
     setMemoLoading(true);
@@ -62,15 +90,15 @@ function ApplicationDetail() {
     setMemoError('');
     try {
       const path = language === 'en-IN'
-        ? `http://localhost:8000/api/applications/${id}/explanation/`
-        : `http://localhost:8000/api/applications/${id}/explanation/localized?lang=${language}`;
-      const response = await axios.get(path, { headers: memoHeaders() });
+        ? `/api/applications/${id}/explanation/`
+        : `/api/applications/${id}/explanation/localized?lang=${language}`;
+      const response = await api.get(path);
       setMemo(response.data.memo || response.data);
       setMemoWarning(Boolean(response.data.warning));
     } catch (error) {
       if (language === 'en-IN') {
         try {
-          const response = await axios.post(`http://localhost:8000/api/applications/${id}/explanation/`, {}, { headers: memoHeaders() });
+          const response = await api.post(`/api/applications/${id}/explanation/`, {});
           setMemo(response.data);
         } catch (generationError) {
           setMemoError(generationError.response?.data?.error || 'Unable to generate the memo.');
@@ -86,9 +114,9 @@ function ApplicationDetail() {
   const loadAudio = async () => {
     setAudioLoading(true);
     try {
-      const response = await axios.get(
-        `http://localhost:8000/api/applications/${id}/explanation/audio?lang=${memoLanguage}`,
-        { headers: memoHeaders(), responseType: 'blob' }
+      const response = await api.get(
+        `/api/applications/${id}/explanation/audio?lang=${memoLanguage}`,
+        { responseType: 'blob' }
       );
       if (audioUrl) URL.revokeObjectURL(audioUrl);
       setAudioUrl(URL.createObjectURL(response.data));
@@ -101,10 +129,9 @@ function ApplicationDetail() {
     setPolicyLoading(true);
     setPolicyError('');
     try {
-      const response = await axios.post(
-        `http://localhost:8000/api/officer/applications/${id}/policy-check`,
-        {},
-        { headers: memoHeaders() }
+      const response = await api.post(
+        `/api/officer/applications/${id}/policy-check`,
+        {}
       );
       setPolicyCheck(response.data);
     } catch (error) {
@@ -118,10 +145,9 @@ function ApplicationDetail() {
     if (!policyQuestion.trim()) return;
     setPolicyLoading(true);
     try {
-      const response = await axios.post(
-        'http://localhost:8000/api/officer/policy-assistant',
-        { question: policyQuestion, application_id: id },
-        { headers: memoHeaders() }
+      const response = await api.post(
+        '/api/officer/policy-assistant',
+        { question: policyQuestion, application_id: id }
       );
       setPolicyAnswer(response.data);
     } finally {
@@ -134,9 +160,7 @@ function ApplicationDetail() {
   }, [audioUrl]);
 
   const downloadDecisionReport = async () => {
-    const token = localStorage.getItem('token');
-    const response = await axios.get(`http://localhost:8000/api/applications/${id}/decision-report/`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    const response = await api.get(`/api/applications/${id}/decision-report/`, {
       responseType: 'blob',
     });
     const url = URL.createObjectURL(response.data);
@@ -165,9 +189,7 @@ function ApplicationDetail() {
     let timer;
     const pollDisbursement = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const response = await axios.get(`http://localhost:8000/api/applications/${id}/disburse/`, { headers });
+        const response = await api.get(`/api/applications/${id}/disburse/`);
         const current = response.data.disbursement;
         setDisbursement(current);
         if (current?.status === 'PROCESSING' || current?.status === 'RETRYING') {
@@ -177,6 +199,7 @@ function ApplicationDetail() {
         setDisbursementError('Unable to load disbursement status.');
       }
     };
+    if (isBankAdmin) return;
     if (appData?.status === 'APPROVED' || appData?.status === 'DISBURSING' ||
         appData?.status === 'DISBURSED' || appData?.status === 'DISBURSEMENT_FAILED') {
       pollDisbursement();
@@ -188,12 +211,10 @@ function ApplicationDetail() {
     setDisbursementLoading(true);
     setDisbursementError('');
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const response = await axios.post(
-        `http://localhost:8000/api/applications/${id}/disburse/`,
+      const response = await api.post(
+        `/api/applications/${id}/disburse/`,
         {},
-        { headers: { ...headers, 'Idempotency-Key': `loan-${id}` } }
+        { headers: { 'Idempotency-Key': `loan-${id}` } }
       );
       setDisbursement(response.data.disbursement);
       setAppData(prev => ({ ...prev, status: 'DISBURSING' }));
@@ -208,9 +229,7 @@ function ApplicationDetail() {
     setDisbursementLoading(true);
     setDisbursementError('');
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const response = await axios.post(`http://localhost:8000/api/applications/${id}/disburse/retry/`, {}, { headers });
+      const response = await api.post(`/api/applications/${id}/disburse/retry/`, {});
       setDisbursement(response.data.disbursement);
       setAppData(prev => ({ ...prev, status: 'DISBURSING' }));
     } catch (error) {
@@ -223,10 +242,10 @@ function ApplicationDetail() {
   const fetchApplicationDetail = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await axios.get(`http://localhost:8000/api/applications/${id}/`, { headers });
+      const res = await api.get(`/api/applications/${id}/`);
       setAppData(res.data);
+      // Task 2: track version for optimistic locking
+      if (res.data?.version !== undefined) setAppVersion(res.data.version);
     } catch (err) {
       setDetailError(
         err.response?.status === 403
@@ -305,10 +324,7 @@ function ApplicationDetail() {
   const handleRerunScore = async () => {
     setRerunningScore(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.post(`http://localhost:8000/api/applications/${id}/score/`, {}, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const response = await api.post(`/api/applications/${id}/score/`, {});
       await fetchApplicationDetail();
       if (response.data?.model_version) {
         setToastMessage(`Score re-run with ${response.data.model_version}`);
@@ -321,10 +337,7 @@ function ApplicationDetail() {
   const handleAddNote = async () => {
     if (!newNote.trim()) return;
     try {
-      const token = localStorage.getItem('token');
-      await axios.post(`http://localhost:8000/api/applications/${id}/notes/`, { text: newNote }, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      await api.post(`/api/applications/${id}/notes/`, { text: newNote });
       setNewNote('');
       await fetchApplicationDetail();
     } catch (error) {
@@ -337,8 +350,6 @@ function ApplicationDetail() {
 
 const handleExecuteDecision = async () => {
   try {
-    const token = localStorage.getItem('token');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const payload = {
       action: decisionAction,
       approved_amount: appData.approved_amount,
@@ -346,12 +357,17 @@ const handleExecuteDecision = async () => {
       interest_rate: 9.5,
       reason_codes: reasonCodes,
       notes: decisionAction === 'REQUEST_INFO' ? requestInfo : decisionAction === 'REJECT' ? rejectionReason : newNote,
-      ml_override_justification: justification
+      ml_override_justification: justification,
+      version: appVersion,
     };
 
-    const res = await axios.post(`http://localhost:8000/api/applications/${id}/decision/`, payload, { headers });
+    const res = await api.post(`/api/applications/${id}/decision/`, payload);
+    if (res.data?.version !== undefined) setAppVersion(res.data.version);
     alert(res.data.message);
   } catch (err) {
+    if (err.response?.status === 409) {
+      setConflictError('This application was updated by someone else. Reload.');
+    }
     console.error("Decision submission error:", err);
   }
 };
@@ -708,10 +724,7 @@ const handleExecuteDecision = async () => {
                     {doc.id && doc.status !== 'VERIFIED' && (
                       <button
                         onClick={async () => {
-                          const token = localStorage.getItem('token');
-                          await axios.patch(`http://localhost:8000/api/applications/${id}/documents/${doc.id}/`, { status: 'VERIFIED' }, {
-                            headers: token ? { Authorization: `Bearer ${token}` } : {},
-                          });
+                          await api.patch(`/api/applications/${id}/documents/${doc.id}/`, { status: 'VERIFIED' });
                           fetchApplicationDetail();
                         }}
                         className="px-2 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-bold"
@@ -720,10 +733,7 @@ const handleExecuteDecision = async () => {
                     {doc.id && doc.status !== 'REJECTED' && (
                       <button
                         onClick={async () => {
-                          const token = localStorage.getItem('token');
-                          await axios.patch(`http://localhost:8000/api/applications/${id}/documents/${doc.id}/`, { status: 'REJECTED', rejection_reason: 'Document requires review.' }, {
-                            headers: token ? { Authorization: `Bearer ${token}` } : {},
-                          });
+                          await api.patch(`/api/applications/${id}/documents/${doc.id}/`, { status: 'REJECTED', rejection_reason: 'Document requires review.' });
                           fetchApplicationDetail();
                         }}
                         className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[10px] font-bold"
@@ -780,8 +790,8 @@ const handleExecuteDecision = async () => {
           </div>
         )}
 
-        {appData.status === 'APPROVED' || appData.status === 'DISBURSING' ||
-         appData.status === 'DISBURSED' || appData.status === 'DISBURSEMENT_FAILED' ? (
+        {!isBankAdmin && (appData.status === 'APPROVED' || appData.status === 'DISBURSING' ||
+         appData.status === 'DISBURSED' || appData.status === 'DISBURSEMENT_FAILED') ? (
           <div className="bg-[#111726] border border-slate-800 rounded-3xl p-6 shadow-xl space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -823,17 +833,31 @@ const handleExecuteDecision = async () => {
         ) : null}
 
         {/* ================= DECISION & UNDERWRITING ACTION PANEL ================= */}
+        {!isBankAdmin && (
         <div className="bg-[#111726] border border-slate-800 rounded-3xl p-6 shadow-xl space-y-6 mt-6">
         <h3 className="text-lg font-bold text-white">Underwriting Decision & Action Engine</h3>
         
+        {(() => {
+          const allowedActions = getAllowedActions(appData.status, user?.role);
+          if (allowedActions.length === 0) {
+            return (
+              <p className="text-xs text-slate-400 italic">
+                No actions available for status <strong className="text-white">{appData.status}</strong>.
+              </p>
+            );
+          }
+          return null;
+        })()}
+
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
             { id: 'APPROVE', label: 'Approve Loan', color: 'bg-emerald-500 text-slate-950' },
             { id: 'COUNTER_OFFER', label: 'Counter-Offer', color: 'bg-amber-400 text-slate-950' },
             { id: 'REJECT', label: 'Reject', color: 'bg-rose-500 text-white' },
             { id: 'REQUEST_INFO', label: 'Request Info', color: 'bg-blue-500 text-white' },
-            { id: 'ESCALATE', label: 'Escalate', color: 'bg-purple-500 text-white' }
-            ].map(btn => (
+            { id: 'ESCALATE', label: 'Escalate', color: 'bg-purple-500 text-white' },
+            { id: 'SECOND_APPROVE', label: 'Second Approve', color: 'bg-teal-500 text-white' },
+            ].filter(btn => getAllowedActions(appData.status, user?.role).includes(btn.id)).map(btn => (
             <button
                 key={btn.id}
                 type="button"
@@ -924,9 +948,14 @@ const handleExecuteDecision = async () => {
             />
           </label>
         )}
-        <div className="flex justify-end pt-4 border-t border-slate-800">
+        <div className="flex flex-col gap-2">
+          {conflictError && (
+            <p className="text-xs text-amber-400 font-semibold">{conflictError}</p>
+          )}
+          <div className="flex justify-end pt-4 border-t border-slate-800">
             <button
             onClick={async () => {
+                setConflictError('');
                 try {
                 if (decisionAction === 'REQUEST_INFO' && !requestInfo.trim()) {
                   alert('List the documents or information needed before sending this request.');
@@ -936,8 +965,6 @@ const handleExecuteDecision = async () => {
                   alert('Explain why the application is being rejected before submitting.');
                   return;
                 }
-                const token = localStorage.getItem('token');
-                const headers = token ? { Authorization: `Bearer ${token}` } : {};
                 const payload = {
                     action: decisionAction,
                     approved_amount: appData.approved_amount,
@@ -945,23 +972,31 @@ const handleExecuteDecision = async () => {
                     interest_rate: 9.5,
                     reason_codes: reasonCodes,
                     notes: decisionAction === 'REQUEST_INFO' ? requestInfo : decisionAction === 'REJECT' ? rejectionReason : newNote,
-                    ml_override_justification: justification
+                    ml_override_justification: justification,
+                    version: appVersion,
                 };
 
-                const res = await axios.post(`http://localhost:8000/api/applications/${id}/decision/`, payload, { headers });
-                alert(res.data.message);
+                const res = await api.post(`/api/applications/${id}/decision/`, payload);
+                if (res.data?.version !== undefined) setAppVersion(res.data.version);
+                alert(res.data.message || 'Decision recorded.');
                 fetchApplicationDetail();
                 } catch (err) {
-                console.error("Decision submission error:", err);
-                alert("Failed to submit underwriting decision.");
+                if (err.response?.status === 409) {
+                  setConflictError('This application was updated by someone else. Reload.');
+                } else {
+                  console.error("Decision submission error:", err);
+                  alert(err.response?.data?.error?.message || 'Failed to submit underwriting decision.');
+                }
                 }
             }}
             className="px-6 py-3 bg-[#26e6b6] text-slate-950 font-extrabold text-xs rounded-xl hover:bg-[#1fc49a] transition shadow-lg shadow-[#26e6b6]/20"
             >
             Commit Decision ({decisionAction})
             </button>
+          </div>
         </div>
         </div>
+        )}
 
       </main>
     </div>

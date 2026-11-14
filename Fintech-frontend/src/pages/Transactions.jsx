@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import {
@@ -148,16 +149,13 @@ function Transactions() {
   });
 
   // Retrieve user profile
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
-  const userObj = storedUser || { first_name: 'User', email: 'user@CreditFlow.com' };
+  const { user } = useAuth();
+  const userObj = user || { name: 'User', email: 'user@CreditFlow.com' };
 
   useEffect(() => {
     const fetchTransactions = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const res = await axios.get('http://localhost:8000/api/analytics/transactions/', { headers });
+        const res = await api.get('/api/analytics/transactions/');
         if (res.data && res.data.transactions) {
           setData(res.data);
         }
@@ -223,14 +221,12 @@ function Transactions() {
     const numAmt = parseFloat(newTxn.amount);
 
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const payload = {
         ...newTxn,
         amount: numAmt
       };
 
-      const res = await axios.post('http://localhost:8000/api/analytics/transactions/', payload, { headers });
+      const res = await api.post('/api/analytics/transactions/', payload);
 
       if (res.data && res.data.transactions) {
         setData(res.data);

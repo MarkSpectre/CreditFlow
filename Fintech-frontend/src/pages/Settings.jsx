@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import {
@@ -23,14 +24,13 @@ function Settings() {
   const [avatarError, setAvatarError] = useState(false);
 
   // Stored User Profile State
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+  const { user, setUser } = useAuth();
 
   const [userState, setUserState] = useState({
-    first_name: storedUser?.first_name || 'Swapnil',
-    last_name: storedUser?.last_name || 'Kasare',
-    email: storedUser?.email || 'kasaresurendra70@gmail.com',
-    picture: storedUser?.picture || ''
+    first_name: (user?.name || 'Swapnil Kasare').split(' ')[0],
+    last_name: (user?.name || 'Swapnil Kasare').split(' ').slice(1).join(' ') || 'Kasare',
+    email: user?.email || 'kasaresurendra70@gmail.com',
+    picture: user?.picture || ''
   });
 
   const [companyState, setCompanyState] = useState({
@@ -51,9 +51,7 @@ function Settings() {
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const res = await axios.get('http://localhost:8000/api/analytics/settings/', { headers });
+        const res = await api.get('/api/analytics/settings/');
         if (res.data) {
           if (res.data.user) {
             setUserState(prev => ({ ...prev, ...res.data.user }));
@@ -96,20 +94,17 @@ function Settings() {
         preferences: preferencesState
       };
 
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
-      const res = await axios.post('http://localhost:8000/api/analytics/settings/', payload, { headers });
+      const res = await api.post('/api/analytics/settings/', payload);
 
       const updatedUser = res.data?.user || userState;
-      localStorage.setItem('user_profile', JSON.stringify(updatedUser));
+      setUser({ ...user, ...updatedUser });
       setUserState(updatedUser);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err) {
       console.warn("Settings save fallback execution:", err);
       // Fallback local persistence
-      localStorage.setItem('user_profile', JSON.stringify(userState));
+      setUser({ ...user, ...userState });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000);
     } finally {

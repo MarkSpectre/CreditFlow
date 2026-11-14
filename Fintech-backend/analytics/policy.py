@@ -1,18 +1,10 @@
 from django.db import IntegrityError, transaction
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from authentication.models import Profile
+from authentication.permissions import IsPlatformAdmin
 from .models import AuditLog, ModelInfo, Policy
-
-
-def _is_admin(user):
-    try:
-        return Profile.objects.get(user=user).role == 'ADMIN'
-    except Profile.DoesNotExist:
-        return False
 
 
 def _policy_data(policy):
@@ -28,18 +20,14 @@ def _policy_data(policy):
 
 class PolicyView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        if not _is_admin(request.user):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Policy administration requires admin access.'}}, status=403)
         policies = Policy.objects.all()
         return Response({'active': _policy_data(policies.filter(is_active=True).first()) if policies.filter(is_active=True).exists() else None,
                          'versions': [_policy_data(policy) for policy in policies]})
 
     def post(self, request):
-        if not _is_admin(request.user):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Policy administration requires admin access.'}}, status=403)
         required = ('version', 'min_score', 'min_dscr', 'max_amount', 'tier_rules', 'sla_hours', 'maker_checker_threshold')
         missing = [field for field in required if field not in request.data]
         if missing:
@@ -72,11 +60,9 @@ class PolicyView(APIView):
 
 class ModelInfoView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        if not _is_admin(request.user):
-            return Response({'error': {'code': 'FORBIDDEN', 'message': 'Model administration requires admin access.'}}, status=403)
         model = ModelInfo.objects.filter(is_active=True).order_by('-created_at').first()
         if not model:
             return Response({'model': None})

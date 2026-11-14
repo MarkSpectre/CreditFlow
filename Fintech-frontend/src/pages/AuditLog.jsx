@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
 import { Download, RefreshCw, ShieldCheck } from 'lucide-react';
 
 function AuditLog() {
@@ -8,17 +8,12 @@ function AuditLog() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const headers = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
-
   const loadLogs = async () => {
     setLoading(true);
     setError('');
     try {
       const params = action ? { action } : {};
-      const response = await axios.get('http://localhost:8000/api/audit-logs/', { headers: headers(), params });
+      const response = await api.get('/api/audit-logs/', { params });
       setLogs(response.data.audit_logs || []);
     } catch (requestError) {
       setError(requestError.response?.data?.error?.message || 'Unable to load audit events.');
@@ -30,8 +25,8 @@ function AuditLog() {
   useEffect(() => { loadLogs(); }, [action]);
 
   const exportCsv = async () => {
-    const response = await axios.get('http://localhost:8000/api/audit-logs/', {
-      headers: headers(), params: { action, export: 'csv' }, responseType: 'blob',
+    const response = await api.get('/api/audit-logs/', {
+      params: { action, export: 'csv' }, responseType: 'blob',
     });
     const url = URL.createObjectURL(response.data);
     const link = document.createElement('a');

@@ -1,11 +1,18 @@
 import logging
+from datetime import timedelta
+from decimal import Decimal
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from django.contrib.auth.models import User
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from .loan_math import dscr, emi
 from .models import BusinessProfile, LoanApplication, Transaction
+from authentication.models import Bank, Profile, bank_settings
+from authentication.permissions import IsBusinessOwner, IsUnderwriter
+from .scoping import user_bank
 from .services import (
     calculate_credit_score, 
     generate_cash_flow_forecast,
@@ -15,30 +22,23 @@ from .services import (
 
 logger = logging.getLogger(__name__)
 
+# An application is "closed" once rejected or fully disbursed; everything else
+# still counts as in-flight for the one-application-per-business rule.
+TERMINAL_STATUSES = {'REJECTED', 'DISBURSED'}
+
 def get_or_create_profile(request):
-    """Retrieve user profile from JWT session or fallback to current database user"""
+    """Return the authenticated user's business profile.
+
+    A request without an authenticated user, or one whose account has no
+    authentication profile, is rejected with 403 — no fallback to another user.
+    """
     user = getattr(request, 'user', None)
     if not user or not user.is_authenticated:
-        # Check authorization header manually if SimpleJWT authentication class was not run
-        auth_header = request.headers.get('Authorization')
-        if auth_header and auth_header.startswith('Bearer '):
-            try:
-                jwt_auth = JWTAuthentication()
-                validated_token = jwt_auth.get_validated_token(auth_header.split(' ')[1])
-                user = jwt_auth.get_user(validated_token)
-            except Exception as e:
-                logger.warning(f"Failed to authenticate JWT from header: {e}")
+        raise PermissionDenied('Authentication is required.')
+    if not Profile.objects.filter(user=user).exists():
+        raise PermissionDenied('A user profile is required.')
 
-    if not user or not user.is_authenticated:
-        user = User.objects.first()
-        if not user:
-            user, _ = User.objects.get_or_create(username='sarah@finfocus.com', defaults={
-                'email': 'sarah@finfocus.com',
-                'first_name': 'Sarah',
-                'last_name': 'Jenkins'
-            })
-    
-    profile, created = BusinessProfile.objects.get_or_create(user=user, defaults={
+    profile, _ = BusinessProfile.objects.get_or_create(user=user, defaults={
         'company_name': 'FinFocus Enterprises',
         'industry': 'SaaS & Tech Services',
         'annual_revenue': 320000.0,
@@ -56,7 +56,7 @@ def get_or_create_profile(request):
 
 class AnalyticsOverviewView(APIView):
     """Consolidated Home / Business Overview endpoint"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def get(self, request):
         profile, user = get_or_create_profile(request)
@@ -91,7 +91,7 @@ class AnalyticsOverviewView(APIView):
 
 class AnalyticsScoreView(APIView):
     """Dedicated Credit Score & Drivers breakdown endpoint"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def get(self, request):
         profile, user = get_or_create_profile(request)
@@ -107,7 +107,7 @@ class AnalyticsScoreView(APIView):
 
 class AnalyticsForecastView(APIView):
     """Dedicated Cash Flow Forecast endpoint with timeframe query param (30, 60, 90)"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def get(self, request):
         days_param = request.query_params.get('days', '90')
@@ -130,7 +130,7 @@ class AnalyticsForecastView(APIView):
 
 class AnalyticsVerifyView(APIView):
     """Real Functional Onboarding Verification Endpoint"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
         profile, user = get_or_create_profile(request)
@@ -191,7 +191,7 @@ class AnalyticsVerifyView(APIView):
 
 class OnboardingSubmitView(APIView):
     """Submit / update user business profile & onboarding data"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
         profile, user = get_or_create_profile(request)
@@ -251,58 +251,100 @@ class OnboardingSubmitView(APIView):
 
 class LoanApplicationView(APIView):
     """View to handle Loan Application submissions with Automated ML Underwriting"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
         profile, user = get_or_create_profile(request)
         data = request.data
 
-        requested_amount = float(data.get('requested_amount', 25000))
+        bank_id = data.get('bank')
+        bank = Bank.objects.filter(pk=bank_id, is_active=True).first() if bank_id else None
+        if bank is None:
+            return Response({'error': 'A valid active bank is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        settings_obj = bank_settings(bank)
+
+        try:
+            requested_amount = float(data.get('requested_amount', 25000))
+            tenure_months = int(data.get('tenure_months', 12))
+            collateral_value = float(data.get('collateral_value', 0.0))
+            monthly_income = float(data.get('monthly_income', profile.monthly_cashflow or 24500.0))
+            existing_emi = float(data.get('existing_emi', 0.0))
+        except (TypeError, ValueError):
+            return Response({'error': 'Amount, tenure, income and EMI must be numeric.'},
+                            status=status.HTTP_400_BAD_REQUEST)
         loan_purpose = str(data.get('loan_purpose', 'Working Capital Expansion'))
-        tenure_months = int(data.get('tenure_months', 12))
         collateral_type = str(data.get('collateral_type', 'Unsecured / Business Cashflow'))
-        collateral_value = float(data.get('collateral_value', 0.0))
-        monthly_income = float(data.get('monthly_income', profile.monthly_cashflow or 24500.0))
-        existing_emi = float(data.get('existing_emi', 0.0))
+
+        # Server-side validation against the bank's configured limits.
+        if requested_amount <= 0:
+            return Response({'error': 'Requested amount must be greater than zero.'}, status=400)
+        if monthly_income < 0:
+            return Response({'error': 'Monthly income must not be negative.'}, status=400)
+        if tenure_months < settings_obj.min_tenure_months or tenure_months > settings_obj.max_tenure_months:
+            return Response(
+                {'error': f'Tenure must be between {settings_obj.min_tenure_months} and '
+                          f'{settings_obj.max_tenure_months} months.'},
+                status=400,
+            )
+        if Decimal(str(requested_amount)) > settings_obj.max_loan_amount:
+            return Response(
+                {'error': f'Requested amount exceeds the bank limit of {settings_obj.max_loan_amount}.'},
+                status=400,
+            )
+
+        # One in-flight application per business, plus a cooldown after a rejection.
+        if LoanApplication.objects.filter(user=user, bank=bank).exclude(
+                status__in=TERMINAL_STATUSES).exists():
+            return Response({'error': 'You already have an application in progress with this bank.'},
+                            status=status.HTTP_409_CONFLICT)
+        last_rejected = LoanApplication.objects.filter(
+            user=user, bank=bank, status='REJECTED',
+        ).order_by('-created_at').first()
+        if last_rejected:
+            allowed_at = last_rejected.created_at + timedelta(days=settings_obj.cooldown_days)
+            if timezone.now() < allowed_at:
+                return Response({
+                    'error': 'You cannot reapply to this bank yet.',
+                    'reapply_allowed_at': allowed_at.date().isoformat(),
+                }, status=status.HTTP_409_CONFLICT)
 
         # 1. Automated ML Credit Scoring
         score_info = calculate_credit_score(profile)
         credit_score = score_info.get('score', 750)
 
-        # 2. Financial DSCR (Debt Service Coverage Ratio) Calculation
-        annual_rate = 0.10
-        monthly_rate = annual_rate / 12.0
-        est_monthly_emi = requested_amount * monthly_rate * ((1 + monthly_rate)**tenure_months) / (((1 + monthly_rate)**tenure_months) - 1)
-        
-        dscr = monthly_income / max(1.0, existing_emi + est_monthly_emi)
+        # 2. Financial DSCR (Debt Service Coverage Ratio)
+        est_monthly_emi = emi(requested_amount, 10.0, tenure_months)
+        dscr_value = dscr(monthly_income, Decimal(str(existing_emi)) + est_monthly_emi)
 
-        # 3. Automated ML Underwriting Decision Matrix
-        if credit_score >= 740 and dscr >= 1.25:
+        # 3. Automatic decision using this bank's own thresholds.
+        if (credit_score >= settings_obj.min_score_auto_approve
+                and dscr_value >= settings_obj.min_dscr_auto_approve
+                and Decimal(str(requested_amount)) <= settings_obj.auto_approve_max):
             status_val = 'APPROVED'
             approved_amt = requested_amount
             interest_rate = 8.75
             risk_tier = 'Tier A - Low Underwriting Risk'
-            notes = f"Pre-approved at preferential interest rate {interest_rate}%. Strong credit score ({credit_score}) & DSCR ({dscr:.2f})."
-        elif credit_score >= 660 and dscr >= 1.0:
+            notes = f"Pre-approved at preferential interest rate {interest_rate}%. Strong credit score ({credit_score}) & DSCR ({dscr_value})."
+        elif credit_score >= settings_obj.preapprove_min_score and dscr_value >= settings_obj.preapprove_min_dscr:
             status_val = 'PRE_APPROVED'
-            max_limit = min(requested_amount, monthly_income * 8.0)
-            approved_amt = max_limit
+            approved_amt = min(requested_amount, monthly_income * 8.0)
             interest_rate = 11.25
             risk_tier = 'Tier B - Moderate Risk'
-            notes = f"Pre-approved up to ${approved_amt:,.0f} at {interest_rate}% APR based on credit score ({credit_score})."
+            notes = f"Pre-approved up to {approved_amt:,.0f} at {interest_rate}% APR based on credit score ({credit_score})."
         else:
             status_val = 'UNDER_REVIEW'
             approved_amt = requested_amount * 0.6
             interest_rate = 13.5
             risk_tier = 'Tier C - Standard Manual Underwriting'
-            notes = f"Application flagged for standard manual underwriter verification."
+            notes = 'Application flagged for standard manual underwriter verification.'
 
         # Re-calculate exact EMI at final interest rate
-        final_m_rate = (interest_rate / 100.0) / 12.0
-        final_emi = approved_amt * final_m_rate * ((1 + final_m_rate)**tenure_months) / (((1 + final_m_rate)**tenure_months) - 1)
+        monthly_installment = float(emi(approved_amt, interest_rate, tenure_months)) if approved_amt > 0 else 0.0
 
         loan_app = LoanApplication.objects.create(
             user=user,
+            bank=bank,
             requested_amount=requested_amount,
             loan_purpose=loan_purpose,
             tenure_months=tenure_months,
@@ -313,9 +355,10 @@ class LoanApplicationView(APIView):
             status=status_val,
             approved_amount=approved_amt,
             interest_rate=interest_rate,
-            monthly_installment=round(final_emi, 2),
+            monthly_installment=monthly_installment,
             risk_tier=risk_tier,
-            underwriting_notes=notes
+            underwriting_notes=notes,
+            sla_due_at=timezone.now() + timedelta(hours=settings_obj.sla_hours),
         )
 
         return Response({
@@ -359,7 +402,7 @@ class LoanApplicationView(APIView):
 
 class AnalyticsTransactionsView(APIView):
     """Transactions list and summary endpoint with dynamic credit score calculation"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def get(self, request):
         profile, user = get_or_create_profile(request)
@@ -519,7 +562,7 @@ class AnalyticsTransactionsView(APIView):
 
 class AnalyticsSettingsView(APIView):
     """User & Business profile settings GET / POST view"""
-    permission_classes = [AllowAny]
+    permission_classes = [IsBusinessOwner]
 
     def get(self, request):
         profile, user = get_or_create_profile(request)
@@ -609,25 +652,20 @@ class AnalyticsSettingsView(APIView):
 class LoanOfficerApplicationsView(APIView):
     """View for Loan Officers to fetch all loan applications submitted by business owners"""
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def get(self, request):
-        profile = getattr(request.user, 'profile', None)
-        if not profile or profile.role not in {'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'}:
-            return Response({"error": {"code": "FORBIDDEN", "message": "Underwriting role required."}},
-                            status=status.HTTP_403_FORBIDDEN)
-        applications = LoanApplication.objects.all().order_by('-created_at')
+        applications = LoanApplication.objects.filter(bank=user_bank(request.user)).order_by('-created_at')
         apps_list = []
         for app in applications:
             applicant = app.user
             bus_profile = getattr(applicant, 'business_profile', None)
             score_info = calculate_credit_score(bus_profile) if bus_profile else {"score": 720}
             
-            # Calculate DSCR
+            # Calculate DSCR (capped at the shared ceiling)
             monthly_income = app.monthly_income or (bus_profile.monthly_cashflow if bus_profile else 24500.0)
-            existing_emi = app.existing_emi or 0.0
-            emi = app.monthly_installment or 0.0
-            dscr = round(monthly_income / max(1.0, existing_emi + emi), 2)
+            debt_service = (app.existing_emi or 0.0) + (app.monthly_installment or 0.0)
+            dscr_ratio = float(dscr(monthly_income, debt_service))
 
             apps_list.append({
                 "id": app.id,
@@ -656,7 +694,7 @@ class LoanOfficerApplicationsView(APIView):
                 "interest_rate": app.interest_rate,
                 "monthly_installment": app.monthly_installment,
                 "risk_tier": app.risk_tier,
-                "dscr": dscr,
+                "dscr": dscr_ratio,
                 "underwriting_notes": app.underwriting_notes or "",
                 "created_at": app.created_at.strftime("%b %d, %Y %H:%M")
             })
@@ -667,17 +705,13 @@ class LoanOfficerApplicationsView(APIView):
 class LoanOfficerUpdateStatusView(APIView):
     """View for Loan Officers to approve, reject, or modify underwriting notes of an application"""
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriter]
 
     def patch(self, request, app_id):
-        profile = getattr(request.user, 'profile', None)
-        if not profile or profile.role not in {'SENIOR_UNDERWRITER', 'ADMIN'}:
-            return Response({"error": {"code": "FORBIDDEN", "message": "Senior underwriting or admin role required."}},
+        if getattr(getattr(request.user, 'profile', None), 'role', None) != 'SENIOR_UNDERWRITER':
+            return Response({"error": {"code": "FORBIDDEN", "message": "Senior underwriting role required."}},
                             status=status.HTTP_403_FORBIDDEN)
-        try:
-            app = LoanApplication.objects.get(id=app_id)
-        except LoanApplication.DoesNotExist:
-            return Response({"error": "Loan application not found"}, status=status.HTTP_404_NOT_FOUND)
+        app = get_object_or_404(LoanApplication, id=app_id, bank=user_bank(request.user))
 
         data = request.data
         if 'status' in data and data['status']:
@@ -697,4 +731,3 @@ class LoanOfficerUpdateStatusView(APIView):
 
         app.save()
         return Response({"message": "Loan application updated successfully", "status": app.status}, status=status.HTTP_200_OK)
-

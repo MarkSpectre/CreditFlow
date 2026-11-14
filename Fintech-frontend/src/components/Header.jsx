@@ -1,20 +1,19 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import logo from '../assets/logo.png';
-import { LogOut, User as UserIcon, AlertCircle } from 'lucide-react';
+import { LogOut, KeyRound, AlertCircle } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 function Header({ user }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user: authUser, logout } = useAuth();
   const [imgError, setImgError] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // Retrieve stored user profile if prop is null/undefined
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
-  const currentUser = user || storedUser || { first_name: 'User', email: 'user@CreditFlow.com' };
+  const currentUser = user || authUser || { name: 'User', email: '' };
 
-  const userName = currentUser.first_name || 'User';
+  const userName = (currentUser.name || currentUser.first_name || 'User').split(' ')[0];
   const userPic = currentUser.picture;
 
   const navLinks = [
@@ -27,10 +26,8 @@ function Header({ user }) {
   ];
 
   const handleConfirmLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
     setShowLogoutModal(false);
-    navigate('/', { replace: true });
+    logout();
   };
 
   return (
@@ -94,6 +91,16 @@ function Header({ user }) {
               <p className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[140px]">{currentUser.email || 'Authenticated User'}</p>
             </div>
           </div>
+
+          {/* Change Password */}
+          <button
+            onClick={() => navigate('/change-password')}
+            className="px-3.5 py-1.5 rounded-xl border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white text-xs font-semibold transition-all duration-200 flex items-center gap-1.5 shadow-sm active:scale-95"
+            title="Change password"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Password</span>
+          </button>
 
           {/* Upgraded Logout Button */}
           <button

@@ -7,12 +7,14 @@ from django.db.models import Count, Sum, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from authentication.permissions import IsUnderwriterOrBankAdmin
+
 from .models import Decision, Disbursement, LoanApplication
+from .scoping import user_bank
 from .services import calculate_credit_score
 
 
@@ -24,8 +26,9 @@ def _date_range(request):
     return start, end
 
 
-def _applications(start, end):
+def _applications(request, start, end):
     return LoanApplication.objects.select_related('user__business_profile').filter(
+        bank=user_bank(request.user),
         created_at__date__gte=start, created_at__date__lte=end,
     )
 
@@ -94,14 +97,14 @@ def _analytics_payload(applications):
 
 class AnalyticsReportingView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsUnderwriterOrBankAdmin]
 
     def get(self, request):
         try:
             start, end = _date_range(request)
         except ValueError as exc:
             return Response({'error': {'code': 'INVALID_DATE_RANGE', 'message': str(exc)}}, status=400)
-        payload = _analytics_payload(_applications(start, end))
+        payload = _analytics_payload(_applications(request, start, end))
         if request.query_params.get('export') != 'csv':
             return Response({'date_from': start.isoformat(), 'date_to': end.isoformat(), **payload})
         output = io.StringIO()

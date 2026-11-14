@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import logo from '../assets/logo.png';
@@ -12,18 +13,13 @@ function Forecast() {
   const [loading, setLoading] = useState(true);
   const [showAlert, setShowAlert] = useState(true);
   const navigate = useNavigate();
-
-  // Retrieve stored user profile from localStorage if available
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+  const { user, setUser, logout } = useAuth();
 
   useEffect(() => {
     const fetchForecast = async () => {
       setLoading(true);
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const response = await axios.get(`http://localhost:8000/api/analytics/forecast/?days=${timeframe}`, { headers });
+        const response = await api.get(`/api/analytics/forecast/?days=${timeframe}`);
         if (response.data) {
           setForecastData(response.data);
         }
@@ -61,7 +57,7 @@ function Forecast() {
           shortage_alert: { has_alert: true, predicted_day: 45, message: `Potential cash shortage predicted around Day 45 (${timeframe}-Day Forecast)` },
           historical: generatedHist,
           forecast: generatedForecast,
-          user: storedUser || { first_name: 'Demo User', email: 'user@finfocus.com' }
+          user: user || { first_name: 'Demo User', email: 'user@finfocus.com' }
         });
       } finally {
         setLoading(false);
@@ -72,14 +68,12 @@ function Forecast() {
   }, [timeframe]);
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/', { replace: true });
+    logout();
   };
 
-  const userObj = storedUser || forecastData?.user || { first_name: 'User', email: 'user@finfocus.com' };
-  const userName = userObj.first_name || 'User';
-  const userPic = userObj.picture;
+  const userObj = user || forecastData?.user || { first_name: 'User', email: 'user@finfocus.com' };
+  const userName = (user?.name || '').split(' ')[0] || 'User';
+  const userPic = user?.picture;
 
   // DYNAMIC SVG PATH BUILDER FUNCTION WITH ZERO CLIPPING
   const renderDynamicSvg = () => {
@@ -201,11 +195,11 @@ function Forecast() {
                   <p className="text-xs text-slate-500">Live time-series trajectory automatically generated from database profile metrics.</p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                {/* <div className="flex items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-300">
                     Live Data Active
                   </span>
-                </div>
+                </div> */}
               </div>
 
               {/* Dynamic SVG Chart Canvas */}

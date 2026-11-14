@@ -2,11 +2,10 @@ import base64
 import time
 
 from django.core.cache import cache
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from authentication.models import Profile
+from authentication.permissions import IsBusinessOwner
 
 from .explanation_service import (
     LANGUAGES, _application_input, _mask_pii, audit_ai_request,
@@ -16,13 +15,6 @@ from .models import LoanApplication
 from .rag_service import rag_answer, retrieve
 from .sarvam_client import SarvamClient
 from .ai_gateway import AIError, generate_json, transcribe
-
-
-def _is_owner(user):
-    try:
-        return Profile.objects.get(user=user).role == 'business_owner'
-    except Profile.DoesNotExist:
-        return False
 
 
 def _detect_language(text, requested):
@@ -46,12 +38,10 @@ def _rate_limited(user_id):
 
 
 class OwnerAssistantView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
         started = time.monotonic()
-        if not _is_owner(request.user):
-            return Response({'error': 'Business owner role required.'}, status=403)
         if _rate_limited(request.user.id) or not rate_limit_ai_request(request.user.id, 'owner'):
             return Response({'error': 'AI assistant rate limit exceeded.'}, status=429)
 
@@ -152,11 +142,9 @@ class OwnerAssistantView(APIView):
 
 
 class OwnerVoiceTranscribeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
-        if not _is_owner(request.user):
-            return Response({'error': 'Business owner role required.'}, status=403)
         audio = request.FILES.get('audio')
         if not audio:
             return Response({'stage': 'upload', 'code': 'audio_required',

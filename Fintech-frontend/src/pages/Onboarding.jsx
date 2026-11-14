@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { 
   Building2, 
   FileText, 
@@ -23,11 +24,10 @@ function Onboarding() {
   const [isDragging, setIsDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const navigate = useNavigate();
+  const { user, setUser, logout } = useAuth();
 
   const handleBackToLogin = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/login', { replace: true });
+    logout();
   };
 
   // Form State for Step 1
@@ -85,10 +85,7 @@ function Onboarding() {
         company_name: formData.companyName,
         uploaded_files: uploadedFiles
       };
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      
-      const res = await axios.post('http://localhost:8000/api/analytics/verify/', payload, { headers });
+      const res = await api.post('/api/analytics/verify/', payload);
       setVerificationResult(res.data);
     } catch (err) {
       console.warn("Verification API warning, fallback status generated:", err);
@@ -170,27 +167,18 @@ function Onboarding() {
         uploaded_files: uploadedFiles
       };
 
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      
-      const res = await axios.post('http://localhost:8000/api/analytics/onboarding/submit/', payload, { headers });
-      
-      const storedUserRaw = localStorage.getItem('user_profile');
-      const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : {};
+      const res = await api.post('/api/analytics/onboarding/submit/', payload);
 
       const updatedUser = {
-        ...storedUser,
+        ...(user || {}),
         ...(res.data?.user || {}),
         onboarding_completed: true
       };
-      
-      localStorage.setItem('user_profile', JSON.stringify(updatedUser));
+
+      setUser(updatedUser);
     } catch (err) {
       console.warn("Onboarding submission fallback:", err);
-      const storedUserRaw = localStorage.getItem('user_profile');
-      const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : {};
-      storedUser.onboarding_completed = true;
-      localStorage.setItem('user_profile', JSON.stringify(storedUser));
+      setUser({ ...(user || {}), onboarding_completed: true });
     } finally {
       setLoading(false);
       navigate('/dashboard');
@@ -214,9 +202,9 @@ function Onboarding() {
           <ArrowLeft className="w-4 h-4" />
           Back to login
         </button>
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#26e6b6]/10 border border-[#26e6b6]/30 text-[#26e6b6] text-xs font-semibold mb-3">
+        {/* <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#26e6b6]/10 border border-[#26e6b6]/30 text-[#26e6b6] text-xs font-semibold mb-3">
           <Sparkles className="w-3.5 h-3.5" /> Quick Onboarding Setup
-        </div>
+        </div> */}
         <h1 className="text-3xl font-extrabold tracking-tight text-white">Business Verification & Setup</h1>
         <p className="text-slate-400 text-sm mt-1">Provide legal parameters and upload bank statements to activate real-time forecasting.</p>
       </div>

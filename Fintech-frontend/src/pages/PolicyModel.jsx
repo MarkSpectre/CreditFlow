@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
 import { BrainCircuit, Save, ShieldCheck } from 'lucide-react';
 
-const API = 'http://localhost:8000/api';
+const API = '/api';
 
 function PolicyModel() {
   const [policy, setPolicy] = useState(null);
@@ -12,17 +12,12 @@ function PolicyModel() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const headers = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
-
   const load = async () => {
     setLoading(true);
     try {
       const [policyResponse, modelResponse] = await Promise.all([
-        axios.get(`${API}/policy/`, { headers: headers() }),
-        axios.get(`${API}/model/info/`, { headers: headers() }),
+        api.get(`${API}/policy/`),
+        api.get(`${API}/model/info/`),
       ]);
       setPolicy(policyResponse.data.active);
       setModel(modelResponse.data.model);
@@ -41,7 +36,7 @@ function PolicyModel() {
     setError('');
     setMessage('');
     try {
-      await axios.post(`${API}/policy/`, {
+      await api.post(`${API}/policy/`, {
         ...form,
         tier_rules: policy?.tier_rules || {
           A: { min_score: 760, rate: '10.5', max_amount: '1000000' },
@@ -50,7 +45,7 @@ function PolicyModel() {
           D: { min_score: 300, rate: '17.5', max_amount: '250000' },
         },
         auto_decision_rules: policy?.auto_decision_rules || { enabled: false },
-      }, { headers: headers() });
+      });
       setMessage('Policy version published and audit logged.');
       load();
     } catch (requestError) {

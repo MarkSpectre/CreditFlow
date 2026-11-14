@@ -3,7 +3,15 @@ import Navbar from './components/Navbar'
 import Hero from './components/Hero'
 import AboutUs from './components/AboutUs'
 import Testimonials from './components/Testimonials'
-import Login from './pages/login' 
+import Login from './pages/login'
+import Signup from './pages/Signup'
+import UnderwriterLogin from './pages/UnderwriterLogin'
+import BankAdminLogin from './pages/BankAdminLogin'
+import PlatformAdminLogin from './pages/PlatformAdminLogin'
+import ChangePassword from './pages/ChangePassword'
+import PlatformAdminDashboard from './pages/PlatformAdminDashboard'
+import BankAdminDashboard from './pages/BankAdminDashboard'
+import BankSettings from './pages/BankSettings'
 import Dashboard from './pages/Dashboard'
 import Score from './pages/Score'
 import Forecast from './pages/Forecast'
@@ -19,100 +27,124 @@ import PolicyModel from './pages/PolicyModel'
 import OfficerPolicyAssistantPage from './pages/OfficerPolicyAssistantPage'
 import OfficerComingSoon from './pages/OfficerComingSoon'
 import ErrorBoundary from './components/ErrorBoundary'
+import { useAuth, homeForRole } from './context/AuthContext'
 import {
-    BrowserRouter as Router,
     Routes,
     Route,
-    Navigate
+    Navigate,
+    useLocation
 } from "react-router-dom";
 import './index.css'
 
-function OfficerRoute({ children }) {
-  const raw = localStorage.getItem('user_profile');
-  let user = null;
-  try {
-    user = raw ? JSON.parse(raw) : null;
-  } catch {
-    localStorage.removeItem('user_profile');
-  }
-  const officerRoles = ['loan_officer', 'JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'ADMIN'];
-  if (!user) return <Navigate to="/" replace />;
-  return officerRoles.includes(user.role) ? children : <Navigate to="/dashboard" replace />;
+const OWNER_ROLES = ['BUSINESS_OWNER'];
+const UNDERWRITER_ROLES = ['JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER'];
+const UNDERWRITER_OR_BANK_ADMIN_ROLES = ['JUNIOR_UNDERWRITER', 'SENIOR_UNDERWRITER', 'BANK_ADMIN'];
+const BANK_ADMIN_ROLES = ['BANK_ADMIN'];
+const PLATFORM_ADMIN_ROLES = ['PLATFORM_ADMIN'];
+
+function FullPageSpinner() {
+  return (
+    <div className="min-h-screen bg-[#0b0f19] flex items-center justify-center">
+      <div className="w-10 h-10 rounded-full border-2 border-slate-700 border-t-[#26e6b6] animate-spin" />
+    </div>
+  );
 }
 
-function OwnerRoute({ children }) {
-  const raw = localStorage.getItem('user_profile');
-  let user = null;
-  try {
-    user = raw ? JSON.parse(raw) : null;
-  } catch {
-    localStorage.removeItem('user_profile');
-  }
-  const ownerRoles = ['business_owner', 'owner'];
-  if (!user) return <Navigate to="/" replace />;
-  return ownerRoles.includes(user.role) ? children : <Navigate to="/loan-officer-dashboard" replace />;
+function RequireRole({ roles, login, children }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to={login} replace />;
+  return roles.includes(user.role) ? children : <Navigate to={login} replace />;
 }
 
-function LoginRoute() {
-  const raw = localStorage.getItem('user_profile');
-  let user = null;
-  try {
-    user = raw ? JSON.parse(raw) : null;
-  } catch {
-    localStorage.removeItem('user_profile');
-  }
-
-  if (localStorage.getItem('token') && user) {
-    const target = user.role === 'loan_officer'
-      ? '/loan-officer-dashboard'
-      : user.onboarding_completed ? '/dashboard' : '/onboarding';
-    return <Navigate to={target} replace />;
-  }
-
-  return <Login />;
+function RequireAuth({ children }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
 }
+
+function GuestOnly({ children }) {
+  const { user } = useAuth();
+  if (user) return <Navigate to={homeForRole(user.role)} replace />;
+  return children;
+}
+
+const OwnerRoute = ({ children }) => (
+  <RequireRole roles={OWNER_ROLES} login="/login">{children}</RequireRole>
+);
+const UnderwriterRoute = ({ children }) => (
+  <RequireRole roles={UNDERWRITER_ROLES} login="/underwriter/login">{children}</RequireRole>
+);
+const UnderwriterOrBankAdminRoute = ({ children }) => (
+  <RequireRole roles={UNDERWRITER_OR_BANK_ADMIN_ROLES} login="/underwriter/login">{children}</RequireRole>
+);
+const BankAdminRoute = ({ children }) => (
+  <RequireRole roles={BANK_ADMIN_ROLES} login="/bank-admin/login">{children}</RequireRole>
+);
+const PlatformAdminRoute = ({ children }) => (
+  <RequireRole roles={PLATFORM_ADMIN_ROLES} login="/platform-admin/login">{children}</RequireRole>
+);
 
 function App() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) return <FullPageSpinner />;
+
+  // Forced password change: block every route until the user sets a new password.
+  if (user?.must_change_password && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+
   return (
-    <Router>
-      <ErrorBoundary><Routes>
-        {/* Landing Page */}
-        <Route path="/" element={
-          <div className="min-h-screen bg-[#0b0f19]">
-            <Navbar />
-            <Hero />
-            <AboutUs />
-            <Testimonials />
-          </div>
-        } />
+    <ErrorBoundary><Routes>
+      {/* Landing Page */}
+      <Route path="/" element={
+        <div className="min-h-screen bg-[#0b0f19]">
+          <Navbar />
+          <Hero />
+          <AboutUs />
+          <Testimonials />
+        </div>
+      } />
 
-        {/* Authentication & Onboarding */}
-        <Route path="/login" element={<LoginRoute />} />
-        <Route path="/onboarding" element={<Onboarding />} />
+      {/* Authentication */}
+      <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+      <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="/underwriter/login" element={<GuestOnly><UnderwriterLogin /></GuestOnly>} />
+      <Route path="/bank-admin/login" element={<GuestOnly><BankAdminLogin /></GuestOnly>} />
+      <Route path="/platform-admin/login" element={<GuestOnly><PlatformAdminLogin /></GuestOnly>} />
+      <Route path="/change-password" element={<RequireAuth><ChangePassword /></RequireAuth>} />
 
-        {/* Loan Officer Dashboard */}
-        <Route path="/loan-officer-dashboard" element={<OfficerRoute><LoanOfficerDashboard /></OfficerRoute>} />
-        <Route path="/loan-officer-dashboard/policy-assistant" element={<OfficerRoute><OfficerPolicyAssistantPage /></OfficerRoute>} />
-        <Route path="/loan-officer-dashboard/policy-library" element={<OfficerRoute><OfficerComingSoon type="Policy Library" /></OfficerRoute>} />
-        <Route path="/loan-officer-dashboard/ai-audit-log" element={<OfficerRoute><OfficerComingSoon type="AI Audit Log" /></OfficerRoute>} />
-        <Route path="/applications/:id" element={<OfficerRoute><ApplicationDetail /></OfficerRoute>} />
-        <Route path="/audit-log" element={<AuditLog />} />
-        <Route path="/analytics" element={<Analytics />} />
-        <Route path="/admin/policy-model" element={<PolicyModel />} />
+      {/* Owner onboarding */}
+      <Route path="/onboarding" element={<OwnerRoute><Onboarding /></OwnerRoute>} />
 
-        {/* Dynamic Fintech Dashboard Pages for Business Owners */}
-        <Route path="/dashboard" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
-        <Route path="/dashboard/home" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
-        <Route path="/dashboard/transactions" element={<OwnerRoute><Transactions /></OwnerRoute>} />
-        <Route path="/dashboard/score" element={<OwnerRoute><Score /></OwnerRoute>} />
-        <Route path="/dashboard/forecast" element={<OwnerRoute><Forecast /></OwnerRoute>} />
-        <Route path="/dashboard/loan" element={<OwnerRoute><Loan /></OwnerRoute>} />
-        <Route path="/dashboard/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
-        
-        {/* Fallback route */}
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes></ErrorBoundary>
-    </Router>
+      {/* Loan Officer / Underwriter Console */}
+      <Route path="/loan-officer-dashboard" element={<UnderwriterOrBankAdminRoute><LoanOfficerDashboard /></UnderwriterOrBankAdminRoute>} />
+      <Route path="/loan-officer-dashboard/policy-assistant" element={<UnderwriterRoute><OfficerPolicyAssistantPage /></UnderwriterRoute>} />
+      <Route path="/loan-officer-dashboard/policy-library" element={<UnderwriterRoute><OfficerComingSoon type="Policy Library" /></UnderwriterRoute>} />
+      <Route path="/loan-officer-dashboard/ai-audit-log" element={<UnderwriterRoute><OfficerComingSoon type="AI Audit Log" /></UnderwriterRoute>} />
+      <Route path="/applications/:id" element={<UnderwriterOrBankAdminRoute><ApplicationDetail /></UnderwriterOrBankAdminRoute>} />
+      <Route path="/audit-log" element={<UnderwriterOrBankAdminRoute><AuditLog /></UnderwriterOrBankAdminRoute>} />
+      <Route path="/analytics" element={<UnderwriterRoute><Analytics /></UnderwriterRoute>} />
+      <Route path="/admin/policy-model" element={<UnderwriterRoute><PolicyModel /></UnderwriterRoute>} />
+
+      {/* Business Owner Dashboard */}
+      <Route path="/dashboard" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
+      <Route path="/dashboard/home" element={<OwnerRoute><Dashboard /></OwnerRoute>} />
+      <Route path="/dashboard/transactions" element={<OwnerRoute><Transactions /></OwnerRoute>} />
+      <Route path="/dashboard/score" element={<OwnerRoute><Score /></OwnerRoute>} />
+      <Route path="/dashboard/forecast" element={<OwnerRoute><Forecast /></OwnerRoute>} />
+      <Route path="/dashboard/loan" element={<OwnerRoute><Loan /></OwnerRoute>} />
+      <Route path="/dashboard/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
+
+      {/* Administration Consoles */}
+      <Route path="/bank-admin" element={<BankAdminRoute><BankAdminDashboard /></BankAdminRoute>} />
+      <Route path="/bank-admin/settings" element={<BankAdminRoute><BankSettings /></BankAdminRoute>} />
+      <Route path="/platform-admin" element={<PlatformAdminRoute><PlatformAdminDashboard /></PlatformAdminRoute>} />
+
+      {/* Fallback route */}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes></ErrorBoundary>
   )
 }
 

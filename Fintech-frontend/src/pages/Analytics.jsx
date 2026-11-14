@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
 import { BarChart3, Download, RefreshCw } from 'lucide-react';
 
-const API = 'http://localhost:8000/api/analytics/reporting/';
+const API = '/api/analytics/reporting/';
 
 function Analytics() {
   const [from, setFrom] = useState('');
@@ -11,16 +11,11 @@ function Analytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const headers = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
-
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get(API, { headers: headers(), params: { from: from || undefined, to: to || undefined } });
+      const response = await api.get(API, { params: { from: from || undefined, to: to || undefined } });
       setData(response.data);
     } catch (requestError) {
       setError(requestError.response?.data?.error?.message || 'Unable to load analytics.');
@@ -32,8 +27,8 @@ function Analytics() {
   useEffect(() => { load(); }, []);
 
   const exportCsv = async () => {
-    const response = await axios.get(API, {
-      headers: headers(), params: { from: from || undefined, to: to || undefined, export: 'csv' }, responseType: 'blob',
+    const response = await api.get(API, {
+      params: { from: from || undefined, to: to || undefined, export: 'csv' }, responseType: 'blob',
     });
     const url = URL.createObjectURL(response.data);
     const link = document.createElement('a');

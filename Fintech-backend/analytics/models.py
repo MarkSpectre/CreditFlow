@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from pgvector.django import HnswIndex, VectorField
+from authentication.models import Bank
 
 class BusinessProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='business_profile')
@@ -44,9 +45,14 @@ class LoanApplication(models.Model):
         ('UNDER_REVIEW', 'Under Review'),
         ('REJECTED', 'Rejected'),
         ('ESCALATED', 'Escalated'),
+        ('RETRYING', 'Retrying Disbursement'),
+        ('FAILED_FINAL', 'Disbursement Failed Final'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='loan_applications')
+    bank = models.ForeignKey(
+        Bank, on_delete=models.PROTECT, null=True, blank=True, related_name='loan_applications'
+    )
     requested_amount = models.FloatField()
     loan_purpose = models.CharField(max_length=100)
     tenure_months = models.IntegerField()
@@ -57,6 +63,7 @@ class LoanApplication(models.Model):
 
     # Automated ML Underwriting outputs
     status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='UNDER_REVIEW')
+    version = models.PositiveIntegerField(default=0)   # optimistic-lock counter
     approved_amount = models.FloatField(default=0.0)
     interest_rate = models.FloatField(default=10.5)
     monthly_installment = models.FloatField(default=0.0)
@@ -139,6 +146,10 @@ class AuditLog(models.Model):
     after_json = models.JSONField(default=dict, blank=True)
     reason = models.TextField(blank=True)
     ip = models.GenericIPAddressField(null=True, blank=True)
+    bank = models.ForeignKey(
+        Bank, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='audit_events',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

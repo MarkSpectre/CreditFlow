@@ -2,11 +2,12 @@ import logging
 import time
 
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+
+from authentication.permissions import IsBusinessOwner
 
 from .ai_gateway import AIError, transcribe, translate
 from .explanation_service import audit_ai_request, rate_limit_ai_request
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 class VoiceApplicationExtractView(APIView):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBusinessOwner]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     MAX_BYTES = 8 * 1024 * 1024
 
@@ -91,7 +92,7 @@ class VoiceTranscribeView(VoiceApplicationExtractView):
 
 
 class VoiceApplicationExtractTextView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBusinessOwner]
 
     def post(self, request):
         transcript = str(request.data.get('transcript', '')).strip()

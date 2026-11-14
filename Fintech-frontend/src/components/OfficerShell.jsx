@@ -4,6 +4,7 @@ import {
   ClipboardList, LogOut, MessageSquare, ShieldCheck,
 } from 'lucide-react';
 import logo from '../assets/logo.png';
+import { useAuth } from '../context/AuthContext';
 
 const items = [
   { label: 'Pipeline', path: '/loan-officer-dashboard', icon: ClipboardList },
@@ -13,13 +14,11 @@ const items = [
 export default function OfficerShell({ children, onOpenAssistant }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const stored = localStorage.getItem('user_profile');
-  const user = stored ? JSON.parse(stored) : {};
+  const { user: authUser, logout: performLogout } = useAuth();
+  const user = authUser || {};
 
   const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/', { replace: true });
+    performLogout();
   };
 
   return (
@@ -47,7 +46,7 @@ export default function OfficerShell({ children, onOpenAssistant }) {
         </nav>
         <div className="mt-auto border-t border-slate-800 pt-4">
           <div className="px-3 mb-3">
-            <p className="text-xs font-bold text-white">{user.first_name || 'Officer'}</p>
+            <p className="text-xs font-bold text-white">{(user.name || user.first_name || 'Officer').split(' ')[0]}</p>
             <p className="text-[10px] text-[#26e6b6]">Loan Officer</p>
           </div>
           <button onClick={logout} className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-2 text-xs font-bold hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition">

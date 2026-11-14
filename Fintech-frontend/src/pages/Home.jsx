@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { ArrowUpRight, ArrowRight, ArrowDownRight, LogOut } from 'lucide-react';
@@ -7,12 +8,10 @@ import { useNavigate } from 'react-router-dom';
 import OwnerAssistant from '../components/OwnerAssistant';
 
 function Home({ children }) {
-  // Retrieve stored user profile from localStorage if available
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+  const { user, setUser, logout } = useAuth();
 
   const [overviewData, setOverviewData] = useState({
-    user: storedUser || { first_name: 'User', email: 'user@finfocus.com' },
+    user: user || { first_name: 'User', email: 'user@finfocus.com' },
     score: { percentage_score: 72, max_score: 100, status: 'GOOD SCORE' },
     metrics: {
       revenue_volatility: '4.2%',
@@ -26,9 +25,7 @@ function Home({ children }) {
   useEffect(() => {
     const fetchOverview = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const response = await axios.get('http://localhost:8000/api/analytics/overview/', { headers });
+        const response = await api.get('/api/analytics/overview/');
         if (response.data) {
           setOverviewData(response.data);
         }
@@ -43,13 +40,11 @@ function Home({ children }) {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/', { replace: true });
+    logout();
   };
 
-  const userObj = storedUser || overviewData?.user || { first_name: 'User', email: 'user@finfocus.com' };
-  const userName = userObj.first_name || 'User';
+  const userObj = user || overviewData?.user || { first_name: 'User', email: 'user@finfocus.com' };
+  const userName = (user?.name || '').split(' ')[0] || 'User';
   const scoreVal = overviewData?.score?.percentage_score || 72;
 
   return (

@@ -2,22 +2,27 @@ import hashlib
 import hmac
 import json
 import os
+from datetime import timedelta
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from authentication.models import Profile
+from authentication.models import Bank, Profile
+from .disbursements import start_disbursement
 from .models import Disbursement, DisbursementEvent, LoanApplication
 
 
 class DisbursementStateMachineTests(TestCase):
     def setUp(self):
-        self.officer = User.objects.create_user(username='admin@example.com')
-        Profile.objects.create(user=self.officer, role='ADMIN')
-        borrower = User.objects.create_user(username='borrower@example.com')
+        self.bank = Bank.objects.create(name='DisbBank', code='DBK')
+        self.officer = User.objects.create_user('admin@example.com', email='admin@example.com')
+        Profile.objects.create(user=self.officer, role='SENIOR_UNDERWRITER', bank=self.bank)
+        borrower = User.objects.create_user('borrower@example.com', email='borrower@example.com')
         self.application = LoanApplication.objects.create(
-            user=borrower, requested_amount=50000, approved_amount=50000,
+            user=borrower, bank=self.bank, requested_amount=50000, approved_amount=50000,
             loan_purpose='Working capital', tenure_months=24, monthly_income=20000,
             status='APPROVED',
         )
@@ -31,7 +36,7 @@ class DisbursementStateMachineTests(TestCase):
         first = self.client.post(path, {}, format='json', HTTP_IDEMPOTENCY_KEY='loan-1')
         second = self.client.post(path, {}, format='json', HTTP_IDEMPOTENCY_KEY='loan-1')
         self.assertEqual(first.status_code, 202)
-        self.assertEqual(second.status_code, 202)
+        self.assertEqual(second.status_code, 409)
         self.assertEqual(Disbursement.objects.count(), 1)
         self.application.refresh_from_db()
         self.assertEqual(self.application.status, 'DISBURSING')
@@ -88,3 +93,44 @@ class DisbursementStateMachineTests(TestCase):
                 event_type='FAILED_FINAL',
             ).exists()
         )
+
+
+class DisbursementGuardTests(TestCase):
+    def setUp(self):
+        self.bank = Bank.objects.create(name='GuardBank', code='GBK')
+        self.snr = User.objects.create_user('snr@gb.com', email='snr@gb.com')
+        Profile.objects.create(user=self.snr, role='SENIOR_UNDERWRITER', bank=self.bank)
+        u = User.objects.create_user('borr@gb.com', email='borr@gb.com')
+        self.app = LoanApplication.objects.create(
+            user=u, bank=self.bank, requested_amount=50000, approved_amount=50000,
+            loan_purpose='WC', tenure_months=12, monthly_income=20000, status='APPROVED',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.snr)
+
+    def test_amount_mismatch_blocked(self):
+        r = self.client.post(f'/api/applications/{self.app.pk}/disburse/', {'amount': 30000}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_replayed_webhook_ignored(self):
+        start_disbursement(self.app, self.snr, 'loan-rep')
+        b = json.dumps({'idempotency_key': 'loan-rep', 'event': 'DISBURSED', 'event_id': 'evt-rep'}).encode()
+        sig = hmac.new(b'test-secret', b, hashlib.sha256).hexdigest()
+        self.client.post('/api/webhooks/payments/', b, content_type='application/json', HTTP_X_PAYMENT_SIGNATURE=sig)
+        r = self.client.post('/api/webhooks/payments/', b, content_type='application/json', HTTP_X_PAYMENT_SIGNATURE=sig)
+        self.assertEqual(r.status_code, 200)
+
+    def test_old_webhook_rejected(self):
+        start_disbursement(self.app, self.snr, 'loan-old')
+        old_ts = (timezone.now() - timedelta(minutes=10)).isoformat()
+        b = json.dumps({'idempotency_key': 'loan-old', 'event': 'DISBURSED', 'timestamp': old_ts}).encode()
+        sig = hmac.new(b'test-secret', b, hashlib.sha256).hexdigest()
+        r = self.client.post('/api/webhooks/payments/', b, content_type='application/json', HTTP_X_PAYMENT_SIGNATURE=sig)
+        self.assertEqual(r.status_code, 400)
+
+    def test_reconcile_moves_stuck_application(self):
+        start_disbursement(self.app, self.snr, 'loan-stuck')
+        LoanApplication.objects.filter(pk=self.app.pk).update(updated_at=timezone.now() - timedelta(minutes=35))
+        call_command('reconcile_disbursements')
+        self.app.refresh_from_db()
+        self.assertIn(self.app.status, ('RETRYING', 'DISBURSEMENT_FAILED'))

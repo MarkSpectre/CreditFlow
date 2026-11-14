@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import {
   ShieldCheck,
   Search,
@@ -28,10 +29,8 @@ import OfficerPolicyAssistant from '../components/OfficerPolicyAssistant';
 
 function LoanOfficerDashboard() {
   const navigate = useNavigate();
-
-  const storedUserRaw = localStorage.getItem('user_profile');
-  const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
-  const officerName = storedUser?.first_name || 'Officer';
+  const { user, logout } = useAuth();
+  const officerName = (user?.name || '').split(' ')[0] || 'Officer';
 
   // State Management
   const [applications, setApplications] = useState([]);
@@ -62,9 +61,7 @@ function LoanOfficerDashboard() {
 
   const fetchNotifications = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const response = await axios.get('http://localhost:8000/api/notifications/', { headers });
+      const response = await api.get('/api/notifications/');
       setNotifications(response.data.notifications || []);
       setUnreadNotifications(response.data.unread_count || 0);
     } catch (requestError) {
@@ -74,17 +71,13 @@ function LoanOfficerDashboard() {
 
   const markNotificationRead = async (notification) => {
     if (notification.read) return;
-    const token = localStorage.getItem('token');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    await axios.patch(`http://localhost:8000/api/notifications/${notification.id}/`, {}, { headers });
+    await api.patch(`/api/notifications/${notification.id}/`, {});
     setNotifications((items) => items.map((item) => item.id === notification.id ? { ...item, read: true } : item));
     setUnreadNotifications((count) => Math.max(0, count - 1));
   };
 
   const markAllNotificationsRead = async () => {
-    const token = localStorage.getItem('token');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    await axios.post('http://localhost:8000/api/notifications/read-all/', {}, { headers });
+    await api.post('/api/notifications/read-all/', {});
     setNotifications((items) => items.map((item) => ({ ...item, read: true })));
     setUnreadNotifications(0);
   };
@@ -93,9 +86,6 @@ function LoanOfficerDashboard() {
     setLoading(true);
     setError(null);
     try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      
       // Request unified endpoint with stats and list
       const params = new URLSearchParams({
         status: statusFilter,
@@ -105,7 +95,7 @@ function LoanOfficerDashboard() {
         order: sortOrder,
         search: searchQuery,
       });
-      const res = await axios.get(`http://localhost:8000/api/applications/?${params.toString()}`, { headers });
+      const res = await api.get(`/api/applications/?${params.toString()}`);
       if (res.data && res.data.applications) {
         setApplications(res.data.applications);
       }
@@ -226,9 +216,7 @@ function LoanOfficerDashboard() {
   const paginatedApps = filteredApps.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user_profile');
-    navigate('/', { replace: true });
+    logout();
   };
 
   return (
