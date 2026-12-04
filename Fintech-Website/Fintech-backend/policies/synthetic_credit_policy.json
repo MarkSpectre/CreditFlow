@@ -1,0 +1,41 @@
+{
+  "title": "Synthetic CreditPulse Policy Pack",
+  "source": "synthetic internal credit policy and borrower FAQ",
+  "version": "2026-synthetic-v1",
+  "documents": [
+    {
+      "audience": "officer",
+      "clauses": [
+        ["P-01", "Debt-to-income review", "Trigger manual review when debt-to-income is above 40% or the supplied income evidence is inconsistent."],
+        ["P-02", "Business vintage", "A business should normally have at least 2 years of operating history; shorter vintage requires documented escalation."],
+        ["P-03", "Credit utilization", "Utilization above 70% is a review signal; utilization above 90% requires additional repayment evidence."],
+        ["P-04", "Manual review conditions", "Manual review is appropriate for material data mismatch, repeated recent inquiries, or a score explanation with unresolved risk factors."],
+        ["P-05", "Documentation", "Verify identity, business registration, bank statements, tax filings, and requested-loan purpose before final review."],
+        ["P-06", "Escalation limits", "An officer may suggest escalation but must not approve beyond delegated authority or override model output without recorded justification."],
+        ["P-07", "Fraud flags", "Mismatched identities, duplicate applications, altered documents, and unusual transaction patterns require fraud review."],
+        ["P-08", "Repayment evidence", "When cash flow is volatile, request recent repayment evidence and explain any material missed payment."],
+        ["P-09", "Counter-offer review", "A counter-offer should document the requested amount, offered amount, affordability rationale, and customer communication."],
+        ["P-10", "Second approval", "Applications crossing the configured approval threshold require the second-approval workflow before commitment."],
+        ["P-11", "Conflict handling", "If policy evidence conflicts, pause the review and escalate to the designated senior underwriter."],
+        ["P-12", "Audit trail", "Record the clauses considered, evidence requested, and reviewer rationale in the application audit trail."]
+      ]
+    },
+    {
+      "audience": "owner",
+      "clauses": [
+        ["P-13", "Eligibility basics", "Eligibility depends on the information supplied, business profile, repayment capacity, and the scoring model's assessment."],
+        ["P-14", "How the score works", "The score summarizes financial signals such as cash flow, repayment behavior, utilization, and business stability; it is not a guarantee."],
+        ["P-15", "Improve utilization", "Lowering revolving utilization, paying on time, and avoiding unnecessary new credit can support a healthier profile."],
+        ["P-16", "Documents needed", "Applicants may be asked for identity, registration, bank statements, tax filings, and the purpose of the loan."],
+        ["P-17", "Repayment", "Review the repayment schedule and keep sufficient funds available for each agreed installment."],
+        ["P-18", "Prepayment", "Ask the lender about prepayment terms, applicable charges, and how an early payment changes the schedule."],
+        ["P-19", "Reapplication waiting", "After an unsuccessful application, wait for the period communicated by the lender and address the stated information gaps."],
+        ["P-20", "Information accuracy", "Keep business, income, contact, and document information accurate and up to date."],
+        ["P-21", "Manual review", "A manual review means a loan officer may request more information; it is not by itself an approval or rejection."],
+        ["P-22", "Decision ownership", "The scoring model and authorized lending staff make decisions; an AI explanation only describes supplied information."],
+        ["P-23", "Why an application may be unsuccessful", "An application may be unsuccessful when the supplied information, repayment capacity, or financial signals do not meet the lender's requirements. Ask the lender which information can be improved."],
+        ["P-24", "Understanding score changes", "A score can change when repayment history, utilization, cash flow, business stability, or the accuracy of supplied information changes."]
+      ]
+    }
+  ]
+}

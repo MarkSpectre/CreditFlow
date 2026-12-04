@@ -1,0 +1,17 @@
+# CreditFlow backend runtime dependencies (CPU only).
+Django>=5.2,<6.0
+djangorestframework
+django-environ
+django-cors-headers
+djangorestframework-simplejwt
+django-q2
+psycopg2-binary
+pgvector
+pypdf>=5,<7
+reportlab>=4,<6
+numpy
+pandas
+scikit-learn
+joblib
+xgboost
+requests

@@ -1,0 +1,47 @@
+{
+  "version": "xgb-v1",
+  "features": [
+    "utilization",
+    "debt_ratio",
+    "monthly_income",
+    "open_credit_lines",
+    "late_30_59",
+    "late_60_89",
+    "late_90"
+  ],
+  "metrics": {
+    "auc": 0.8552790292122513,
+    "ks": 0.5520631082718898,
+    "brier": 0.04945653547743181
+  },
+  "scaling": {
+    "factor": 72.13475204444818,
+    "offset": 433.9035952556319,
+    "min": 300,
+    "max": 850
+  },
+  "train_rows": 105000,
+  "data_source": "Kaggle: Give Me Some Credit (public retail-credit dataset; NOT Indian MSME data)",
+  "excluded_features": [
+    "age",
+    "NumberOfDependents"
+  ],
+  "feature_bounds": {
+    "utilization": [0.0, 1.0],
+    "debt_ratio": [0.0, 1.0],
+    "monthly_income": [0.0, 15000.0],
+    "open_credit_lines": [0.0, 30.0],
+    "late_30_59": [0.0, 10.0],
+    "late_60_89": [0.0, 10.0],
+    "late_90": [0.0, 10.0]
+  },
+  "monotone_constraints": {
+    "utilization": 1,
+    "debt_ratio": 1,
+    "monthly_income": -1,
+    "open_credit_lines": 0,
+    "late_30_59": 1,
+    "late_60_89": 1,
+    "late_90": 1
+  }
+}
